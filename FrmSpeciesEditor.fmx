@@ -1,0 +1,5 @@
+object SpeciesEditorFrame: TSpeciesEditorFrame
+  Size.Width = 560.000000000000000000
+  Size.Height = 530.000000000000000000
+  Size.PlatformDefault = False
+end

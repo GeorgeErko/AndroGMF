@@ -235,6 +235,7 @@ type
    procedure ActivateToolsEvent(Sender: TObject);
   // кнопки установки знаков панели точечных знаков (objTopo32)
    procedure InstPointsTool(Sender: TObject; Opr: Integer);
+   procedure StartPointsTool(Opr: Integer; const CreateTool: TFunc<TKeyMouseHook> = nil);
    procedure InstPointsZnakSelected(Sender: TObject);
   // кнопки панели линейных знаков (objTopology32)
    procedure InstLinesTool(Sender: TObject; Opr: Integer);
@@ -1173,6 +1174,11 @@ end;
 // кнопка установки знаков (Opr - код операции objTopo32): обработчик мыши
 // TMouseTopo, как TinstPoints.sbSetPointClick старой программы
 procedure TMainFormMouseObj.InstPointsTool(Sender: TObject; Opr: Integer);
+begin
+ StartPointsTool(Opr);
+end;
+
+procedure TMainFormMouseObj.StartPointsTool(Opr: Integer; const CreateTool: TFunc<TKeyMouseHook>);
 {$IFDEF MOUSE32}
 var I: Integer;
 {$ENDIF}
@@ -1184,7 +1190,7 @@ begin
   if (Components[I] is TSpeedButton) and (TSpeedButton(Components[I]).GroupName = 'PaintTools') then TSpeedButton(Components[I]).IsPressed := False;
  TopoZnakNum := InstPoints.SelectedZnakNum;
  Selector.LOperation := Opr;
- MouseObject := TMouseTopo.Create(TwgForm, nil);
+ if Assigned(CreateTool) then MouseObject := CreateTool() else MouseObject := TMouseTopo.Create(TwgForm, nil);
  MouseObject.OnAddPrim := UpdateMessage.AddPrim;
  MouseObject.OnModifiedPrim := UpdateMessage.ModifiedPrim;
  if LayerFrame <> nil then UpdateMessage.OnSetLayer := LayerFrame.ActivateLayer;

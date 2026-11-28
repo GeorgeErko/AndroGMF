@@ -18,7 +18,7 @@ interface
 
 uses System.SysUtils, System.Types, System.UITypes, System.Classes,
      System.IOUtils, FMX.Types, FMX.Controls, FMX.Forms, Collect, EcDot,
-     EcLot, WpTwigs, WptForm2, LBN, AppForms;
+     EcLot, WpTwigs, WptForm2, LBN, AppForms, TwgDraw;
 
 const
 // цвета линий ошибок - COLORREF ($00BBGGRR), как свойство 'Цвет' контура
@@ -59,9 +59,12 @@ type
 // путь к справочнику рядом с программой (MainPath)
  function DendroDictPath(const FileName: String): String;
 
+ function PerechetkaPropertyName(const LegacyName: AnsiString): AnsiString;
+ function ReadPerechetkaProperty(Plant: TTD; const LegacyName: AnsiString): AnsiString;
+
 implementation
 
-uses newProcs, newConsts, newResource, newProperties, UserObject, newSelector;
+uses System.Generics.Collections, newProcs, newConsts, newResource, newProperties, UserObject, newSelector;
 
 {$R *.fmx}
 
@@ -93,6 +96,19 @@ end;
 function DendroDictPath(const FileName: String): String;
 begin
  Result := TPath.Combine(String(MainPath), FileName);
+end;
+
+function PerechetkaPropertyName(const LegacyName: AnsiString): AnsiString;
+begin
+ Result := LegacyName;
+ if Copy(LegacyName, 1, 1) = '*' then Result := '#' + Copy(LegacyName, 2, MaxInt);
+end;
+
+function ReadPerechetkaProperty(Plant: TTD; const LegacyName: AnsiString): AnsiString;
+var Stored: TPropValue;
+begin
+ Stored := TPropValue(Plant.GetPropValue(PerechetkaPropertyName(LegacyName)));
+ if Stored <> nil then Result := Stored.Value else Result := Plant.GetProperty(LegacyName);
 end;
 
 function znPointIn(TwgForm: TForm2; Point: TPointDot; var Lot: TLot; UseSystemNumeration: Boolean): Boolean;
@@ -202,6 +218,47 @@ begin
  end;
 end;
 
+// У перечётки рекомендация может относиться к любой из выбранных характеристик.
+function ValidPooledHealthSelection(Tree: TTree; const State, Detail, Characteristics, Recommendations: String): Boolean;
+var StateNode, DetailNode, CharacteristicNode: TNode;
+    SelectedCharacteristics, SelectedRecommendations: TArray<String>;
+    Name, Recommendation: String;
+    Pool: TStringList;
+    I: Integer;
+function Values(const Text: String): TArray<String>;
+var S: String;
+begin
+ S := Trim(Text);
+ if (S = '') or (S = '-') or (S = String(byLayer)) or (S = String(byNone)) then exit(nil);
+ Result := S.Split([','], TStringSplitOptions.ExcludeEmpty);
+end;
+begin
+ Result := False;
+ StateNode := Tree.FindItem(AnsiString(State));
+ if StateNode = nil then exit;
+ DetailNode := StateNode.FindItem(AnsiString(Detail));
+ if DetailNode = nil then exit;
+ SelectedCharacteristics := Values(Characteristics);
+ if Length(SelectedCharacteristics) = 0 then SelectedCharacteristics := TArray<String>.Create('*');
+ SelectedRecommendations := Values(Recommendations);
+ Pool := TStringList.Create;
+ try
+  for Name in SelectedCharacteristics do begin
+   CharacteristicNode := DetailNode.FindItem(AnsiString(Trim(Name)));
+   if CharacteristicNode = nil then exit;
+   for I := 0 to CharacteristicNode.Childs.Count - 1 do
+    Pool.Add(String(CharacteristicNode.Item(I).Name));
+  end;
+  if Length(SelectedRecommendations) = 0 then
+   exit((Pool.Count = 0) or (Pool.IndexOf('*') >= 0));
+  for Recommendation in SelectedRecommendations do
+   if Pool.IndexOf(Trim(Recommendation)) < 0 then exit;
+  Result := True;
+ finally
+  Pool.Free;
+ end;
+end;
+
 procedure TFrameDendro.CheckFLK(AttrGroup: Boolean);
 var I: Integer;
     PD: TPointDot;
@@ -213,7 +270,7 @@ begin
  Result := False;
 end;
 function TreeValid(Point: TPointDot): Boolean;
-var S: String;
+var S, State, Detail, Characteristics, Recommendations: String;
     SN: TSectionName;
     H: Double;
     LotGazonNum: TLot;
@@ -221,8 +278,8 @@ var S: String;
 function CorrectWH(const Field: String; CheckNumber: Boolean): Boolean;
 begin
  Result := False;
- S := GetProp0(String(Point.GetProperty(AnsiString(Field))));
- if (S = byLayer) or (S = '-') then begin
+ S := GetProp0(String(ReadPerechetkaProperty(Point, AnsiString(Field))));
+ if (S = '') or (S = byLayer) or (S = byNone) or (S = '-') then begin
   FError := 'Не указано значение: ' + Field;
   DrawLine(clrOrange, Point);
   exit;
@@ -284,7 +341,7 @@ begin
     if GetGazonNum(PD2) <> LotGazonNum then continue;
     for J := 0 to P.Properties.Count - 1 do begin
      PropName := P.Properties[J].PropName;
-     if PD2.GetProperty(PropName) <> Point.GetProperty(PropName) then begin
+     if ReadPerechetkaProperty(PD2, PropName) <> ReadPerechetkaProperty(Point, PropName) then begin
       FError := 'В группе №' + String(PD2.GetProperty('*№Растения')) + ' поле ' + String(PropName) + ' имеет разные значения';
       if Pos('В группе', String(PD2.GetProperty('*ErrorFLK'))) = 0 then DrawLine(clrRed, PD2);
       if Pos('В группе', String(Point.GetProperty('*ErrorFLK'))) = 0 then DrawLine(clrRed, Point);
@@ -300,14 +357,14 @@ begin
  Result := False;
 // жизненная форма, порода, высота/диаметр
  if not AttrGroup and (Point.ClassHandle <> nil) and (Point.ClassHandle.Parent <> nil) and (Pos('Деревья', String(Point.ClassHandle.Parent.RecString)) <> 0) then begin
-  S := GetProp0(String(Point.GetProperty('*Жизненная форма ДИТ')));
+  S := GetProp0(String(ReadPerechetkaProperty(Point, '*Жизненная форма ДИТ')));
   if (S <> 'Дерево') and (S <> 'Кустарник') then begin
    FError := 'Жизненная форма заполнена некорректно';
    DrawLine(clrOrange, Point);
    exit;
   end;
   SN := List.FindByName(AnsiString(S));
-  if (SN = nil) or (SN.Find(AnsiString(GetProp0(String(Point.GetProperty('*Порода')))), True) = -1) then begin
+  if (SN = nil) or (SN.Find(AnsiString(GetProp0(String(ReadPerechetkaProperty(Point, '*Порода')))), True) = -1) then begin
    FError := 'Порода заполнена некорректно';
    DrawLine(clrOrange, Point);
    exit;
@@ -322,11 +379,14 @@ begin
  if LotGazonNum = nil then exit;
 // Состояние -> Уточнения состояния -> Характеристика -> Рекомендации
  if not AttrGroup then begin
-  S := GetProp0(String(Point.GetProperty('*Состояние'))) + ';' + GetProp0(String(Point.GetProperty('*Уточнения состояния'))) + ';' +
-       GetProp0(String(Point.GetProperty('*Характеристика состояния'))) + ';' + GetProp0(String(Point.GetProperty('*Рекомендации по уходу')));
+  State := GetProp0(String(ReadPerechetkaProperty(Point, '*Состояние')));
+  Detail := GetProp0(String(ReadPerechetkaProperty(Point, '*Уточнения состояния')));
+  Characteristics := GetPropArray(String(ReadPerechetkaProperty(Point, '*Характеристика состояния')));
+  Recommendations := GetPropArray(String(ReadPerechetkaProperty(Point, '*Рекомендации по уходу')));
+  S := State + ';' + Detail + ';' + Characteristics + ';' + Recommendations;
   SN := List.FindByName('Состояние+Уточнения состояния+Характеристика состояния+Рекомендации по уходу');
   SA := '';
-  if not SN.Tree.FindByTree(AnsiString(S), SA) then begin
+  if not SN.Tree.FindByTree(AnsiString(S), SA) and not ValidPooledHealthSelection(SN.Tree, State, Detail, Characteristics, Recommendations) then begin
    FError := String(SN.Tree.Error);
    DrawLine(clrYellow, Point);
    exit;

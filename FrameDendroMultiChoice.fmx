@@ -1,0 +1,5 @@
+object DendroMultiChoiceFrame: TDendroMultiChoiceFrame
+  Size.Width = 920.000000000000000000
+  Size.Height = 500.000000000000000000
+  Size.PlatformDefault = False
+end

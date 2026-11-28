@@ -1022,9 +1022,10 @@ end;
 
 procedure TogsSelector.Move(Dx, Dy: Double);
 begin
- activeRect.Move(Dx, Dy);
-// переустанавливаем локальные параметры ogsSelector
- setActiveRect(factiveRect);
+ if factiveRect.Iter = 0 then exit;
+ factiveRect.Move(Dx, Dy);
+ fDx := factiveRect.XMin - fglobalRect.XMin;
+ fDy := factiveRect.YMin - fglobalRect.YMin;
 end;
 
 procedure TogsSelector.Scale(X, Y, Koef: Double);

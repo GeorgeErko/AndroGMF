@@ -108,6 +108,8 @@ procedure UnfixFormButtonHeights(Form: TObject);
 // скрыты: цвет комбо - номер пункта, удалять их нельзя);
 // TCheckBox / TRadioButton с ui:check
 // (ui:android:check) - квадратик (кружок) размером CheckSize профиля.
+// ui:check-2 - размер значка CheckSize минус 2 логические точки, независимо от шрифта.
+// ui:header-2 - шрифт заголовка грида на 2 точки меньше шрифта ячеек и ниже строка заголовка.
 // Зона касания всех кнопок расширяется на TouchExpansion.
 // Глиф и текст стиля меняются после каждого применения стиля
 // (OnApplyStyleLookup). У кнопки со своим OnApplyStyleLookup он не заменяется:
@@ -131,6 +133,8 @@ type
     Colors16: Boolean;         // TColorComboBox: только 16 основных цветов
     MarginSet: Boolean;        // ui:margin=N: отступ глифа N вместо GlyphMargin профиля
     Margin: Single;
+    CheckDelta: Integer;       // поправка к CheckSize независимо от шрифта
+    HeaderDelta: Integer;      // поправка к шрифту заголовков грида
   end;
 
 // размеры, правила кнопок, снятие закрепленных стилем высот - у всех элементов
@@ -150,7 +154,7 @@ implementation
 uses System.SysUtils, System.Types, System.Math, FMX.Types, FMX.Controls, FMX.Styles, FMX.Forms,
      FMX.StdCtrls, FMX.Platform, FMX.Graphics, FMX.ImgList, System.IOUtils, System.IniFiles,
      FMX.ListView, FMX.ListView.Appearances, FMX.ListView.Types, System.Generics.Collections,
-     FMX.Styles.Objects, FMX.ListBox, FMX.Colors, FMX.Grid, Writer;
+     FMX.Styles.Objects, FMX.ListBox, FMX.Colors, FMX.Grid, FMX.Header, Writer;
 
 const
   Profiles: array[TUIProfile] of TUIMetrics = (
@@ -183,30 +187,32 @@ const
  // контейнеров размеры не меняют (кнопки тулбаров разные: 25x48 с Align,
  // 35x40 в MainFrmDendro, стрелки UpDown 16x20) - размер включается пометкой
  // ui:toolsize / ui:statussize / ui:btn
-  UIRuleTable: array[0..22] of TUIRuleItem = (
-   (Name: 'button'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'tool'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'status'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utSmall; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'toolsize'; Rule: (Height: usTool; Square: True; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'statussize'; Rule: (Height: usStatus; Square: True; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'center'; Rule: (Height: usKeep; Square: False; Glyph: ugCenter; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'fill'; Rule: (Height: usKeep; Square: False; Glyph: ugFill; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'client'; Rule: (Height: usKeep; Square: False; Glyph: ugClient; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'left'; Rule: (Height: usKeep; Square: False; Glyph: ugLeft; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'small'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utSmall; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'normal'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utNormal; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'square'; Rule: (Height: usKeep; Square: True; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'btn'; Rule: (Height: usButton; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'skip'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: True; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'font-4'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -4; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'font-3'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -3; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'font-2'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -2; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'font-1'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -1; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'font+1'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 1; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'font+2'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 2; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'list'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: True; Check: False; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'check'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: True; Colors16: False; MarginSet: False; Margin: 0)),
-   (Name: 'colors16'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: True; MarginSet: False; Margin: 0)));
+  UIRuleTable: array[0..24] of TUIRuleItem = (
+   (Name: 'button'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'tool'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'status'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utSmall; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'toolsize'; Rule: (Height: usTool; Square: True; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'statussize'; Rule: (Height: usStatus; Square: True; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'center'; Rule: (Height: usKeep; Square: False; Glyph: ugCenter; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'fill'; Rule: (Height: usKeep; Square: False; Glyph: ugFill; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'client'; Rule: (Height: usKeep; Square: False; Glyph: ugClient; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'left'; Rule: (Height: usKeep; Square: False; Glyph: ugLeft; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'small'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utSmall; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'normal'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utNormal; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'square'; Rule: (Height: usKeep; Square: True; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'btn'; Rule: (Height: usButton; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'skip'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: True; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'font-4'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -4; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'font-3'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -3; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'font-2'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -2; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'font-1'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: -1; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'font+1'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 1; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'font+2'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 2; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'list'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: True; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'check'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: True; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)),
+   (Name: 'check-2'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: True; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: -2; HeaderDelta: 0)),
+   (Name: 'header-2'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: False; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: -2)),
+   (Name: 'colors16'; Rule: (Height: usKeep; Square: False; Glyph: ugKeep; Text: utKeep; Skip: False; FontDelta: 0; List: False; Check: False; Colors16: True; MarginSet: False; Margin: 0; CheckDelta: 0; HeaderDelta: 0)));
 
 { TAppUI }
 
@@ -360,7 +366,11 @@ begin
  if S.Skip then R.Skip := True;
  if S.FontDelta <> 0 then R.FontDelta := S.FontDelta;
  if S.List then R.List := True;
- if S.Check then R.Check := True;
+ if S.HeaderDelta <> 0 then R.HeaderDelta := S.HeaderDelta;
+ if S.Check then begin
+  R.Check := True;
+  R.CheckDelta := S.CheckDelta;
+ end;
  if S.Colors16 then R.Colors16 := True;
  if S.MarginSet then begin
   R.MarginSet := True;
@@ -501,6 +511,7 @@ end;
 
 type
   TListViewAccess = class(TListView);
+  TStyledControlAccess = class(TStyledControl);
 
 // размер шрифта по правилу от базового Base; False - не меняется.
 // ui:font-N - от шрифта стиля с учетом масштаба; ui:small/normal - метрики UI
@@ -593,14 +604,16 @@ begin
 end;
 
 // TStringGrid / TGrid: шрифт ячеек - шрифт таблицы (ApplyTextRule, столбцы
-// берут его от таблицы); заголовки столбцов (TStringColumn и др.) - тот же
-// размер через HeaderSettings; заданная высота строки (RowHeight > 0) -
+// берут его от таблицы); заголовки столбцов через HeaderSettings учитывают
+// поправку ui:header-2; заданная высота строки (RowHeight > 0) -
 // пропорционально шрифту (при 0 таблица считает ее по шрифту сама)
 procedure ApplyGridRule(G: TCustomGrid; const R: TUIRule);
 var B: TUIBase;
-    Size: Single;
+    Size, HeaderSize: Single;
     I: Integer;
     Col: TColumn;
+    HeaderResource: TFmxObject;
+    Header: THeader;
 begin
  if not BaseStore.TryGet(G, B) or (B.Font <= 0) or not RuleFontSize(R, B.Font, Size) then exit;
  if (B.Row = 0) and (G.RowHeight > 0) then begin
@@ -608,11 +621,24 @@ begin
   BaseStore.Put(G, B);
  end;
  if B.Row > 0 then G.RowHeight := Max(Single(12), Single(Round(B.Row * Size / B.Font)));
+ HeaderSize := Max(Single(6), Size + R.HeaderDelta);
  for I := 0 to G.ColumnCount - 1 do begin
   Col := G.Columns[I];
   Col.HeaderSettings.StyledSettings := Col.HeaderSettings.StyledSettings - [TStyledSetting.Size];
-  Col.HeaderSettings.TextSettings.Font.Size := Size;
+  Col.HeaderSettings.TextSettings.Font.Size := HeaderSize;
  end;
+ if R.HeaderDelta = 0 then exit;
+ HeaderResource := G.FindStyleResource('header');
+ if not (HeaderResource is THeader) then exit;
+ Header := THeader(HeaderResource);
+ if not BaseStore.TryGet(Header, B) then begin
+  if Header.Height <= 0 then exit;
+  B.Font := 0;
+  B.Row := Header.Height;
+  BaseStore.Put(Header, B);
+ end;
+ if Header.AdjustType <> TAdjustType.None then TStyledControlAccess(Header).SetAdjustType(TAdjustType.None);
+ Header.Height := Max(HeaderSize + 4, B.Row + HeaderSize - Size);
 end;
 
 // квадратик флажка (кружок переключателя): объект флажка стиля
@@ -661,6 +687,7 @@ begin
  if (Box.Align in [TAlignLayout.Client, TAlignLayout.Contents, TAlignLayout.Fit]) and (Box.ParentControl <> nil) and
     not (Box.ParentControl is TStyledControl) and (Box.ParentControl.Width <= 48) then Box := Box.ParentControl;
  S := UI.Metrics.CheckSize;
+ if R.CheckDelta <> 0 then S := Max(Single(6), S + R.CheckDelta) else
  if BaseStore.TryGet(Ctrl, B) and (B.Font > 0) and RuleFontSize(R, B.Font, Size) and (Size < B.Font) then
   S := Max(Single(10), Single(Round(S * Size / B.Font)));
  Info := Format('%s "%s" align=%d %.1fx%.1f', [Box.ClassName, Box.StyleName, Ord(Box.Align), Box.Width, Box.Height]);
@@ -745,7 +772,6 @@ begin
 end;
 
 type
-  TStyledControlAccess = class(TStyledControl);
   TControlAccess = class(TControl);
   TCustomListBoxAccess = class(TCustomListBox);
 
@@ -920,6 +946,7 @@ begin
  if Pos(UIPrefix, LowerCase(TStyledControl(Sender).HelpKeyword)) = 0 then exit;
  R := UIControlRule(Sender, False);
  if R.Skip then exit;
+ if R.Check and (TStyledControlAccess(Sender).ResourceLink <> nil) then StyleReady := True;
  ApplyTextRule(Sender, R, StyleReady);
  if Sender is TListView then ApplyListRule(TListView(Sender), R, StyleReady);
  if Sender is TCustomGrid then ApplyGridRule(TCustomGrid(Sender), R);

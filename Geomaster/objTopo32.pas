@@ -41,7 +41,7 @@ interface
 
 uses System.Classes, System.SysUtils, System.Types, System.UITypes, System.Skia,
      System.Generics.Collections, FMX.Types, objMouse32, objMouseSelect32,
-     objMouseDraw32, drawTwigs32, Collect, EcDot, WpTwigs, WptForm2, mpMarker;
+     objMouseDraw32, drawTwigs32, Collect, EcDot, WpTwigs, WptForm2, mpMarker, TextManager;
 
 const
   mp_SetP = 1;
@@ -84,8 +84,11 @@ type
 
  TMouseTopo = class(TMousePainter)
   private
-   FAlive: IAliveFlag;
    FTextsDialog: Boolean;  // открыт диалог атрибутов - мышь не обрабатывается
+  protected
+   FAlive: IAliveFlag;
+   function PreparePointText(APoint: TPointDot): Boolean;
+   procedure EditPointAttributes(HasText: Boolean; const Done: TTextsDone); virtual;
   public
    VarSetForm1: Byte;      // >0 - диалог атрибутов TTextManager.SetTexts2 (форма по режиму)
    DendroAttr, DendroValue: String; // атрибут, задаваемый до диалога (дендро)
@@ -157,7 +160,7 @@ type
 implementation
 
 uses Math, FMX.DialogService, GBFWUndo, UndoColNew, newSelector, newClassBuilder,
-     maths_basic, Lib, TextManager, ogcDrawerSkia, Writer, Selector32, FramePropEditor, VarSetForm,
+     maths_basic, Lib, ogcDrawerSkia, Writer, Selector32, FramePropEditor, VarSetForm,
      newProcs;
 
 // расстояние от точки (X, Y) до отрезка (X1, Y1)-(X2, Y2)
@@ -296,6 +299,7 @@ procedure TMouseTopo.Return(Sender: TObject);
 var X, Y: Double;
     Ugol: Single;
 begin
+ if FTextsDialog then exit;
  case LOperation of
   mp_SetP, mp_SetPAngle, mp_SetPAttr:
    if PointCreating then begin
@@ -375,39 +379,40 @@ begin
  end;
 end;
 
-// знак с надписями (TMouseTopo.SetTextManager старой программы): менеджер
-// текстов по знаку, атрибут Attr = Value, диалог ввода значений атрибутов.
-// OnDone(True) - точку можно добавлять (без надписей - сразу, без диалога);
-// OnDone(False) - «Отмена». Точка ставится в начало последнего примитива
-// (LastPrim), если он есть (дендро: знак на нарисованной линии)
-procedure TMouseTopo.SetTextManager(const Attr, Value: String; UpdateResults: Boolean; const OnDone: TProc<Boolean>);
+function TMouseTopo.PreparePointText(APoint: TPointDot): Boolean;
 var I: Integer;
     UZnak: TPoint_Sign;
     P: PCollection;
+begin
+ BuildPoint1(Selector, Twigs.LayerTable, Twigs.Twigs, APoint);
+ I := -1;
+ if APoint.What <> -1 then I := SearchThis(Twigs.MkLib.PSLib, Abs(APoint.What));
+ if I = -1 then exit(False);
+ UZnak := Twigs.MkLib.PSLib[I];
+ Result := UZnak.UseFont;
+ if not Result or (APoint.TextManager <> nil) then exit;
+ P := PCollection.Create(1);
+ try
+  P.Insert(UZnak);
+  APoint.TextManager := TTextManager.Create;
+  APoint.TextManager.SetZnaks(P);
+ finally
+  P.DeleteAll;
+  P.Free;
+ end;
+end;
+
+// OnDone(True) разрешает вставку знака. LastPrim задает начало контура.
+procedure TMouseTopo.SetTextManager(const Attr, Value: String; UpdateResults: Boolean; const OnDone: TProc<Boolean>);
+var HasText: Boolean;
     A: IAliveFlag;
     Done: TTextsDone;
 begin
- BuildPoint1(Selector, Twigs.LayerTable, Twigs.Twigs, Point);
- I := -1;
- if Point.What <> -1 then I := SearchThis(Twigs.MkLib.PSLib, Abs(Point.What));
- if (I = -1) or not TPoint_Sign(Twigs.MkLib.PSLib[I]).UseFont then begin
-  OnDone(True);
-  exit;
+ HasText := PreparePointText(Point);
+ if HasText then begin
+  if Attr <> '' then Point.TextManager.SetAttrValue(AnsiString(Attr), AnsiString(Value));
+  Point.TextManager.UpdateResults := UpdateResults;
  end;
- UZnak := Twigs.MkLib.PSLib[I];
- if Point.TextManager = nil then begin
-  P := PCollection.Create(1);
-  try
-   P.Insert(UZnak);
-   Point.TextManager := TTextManager.Create;
-   Point.TextManager.SetZnaks(P);
-  finally
-   P.DeleteAll;
-   P.Free;
-  end;
- end;
- if Attr <> '' then Point.TextManager.SetAttrValue(AnsiString(Attr), AnsiString(Value));
- Point.TextManager.UpdateResults := UpdateResults;
  A := FAlive;
  Done :=
   procedure(OK: Boolean)
@@ -417,11 +422,11 @@ begin
    if not A.Alive then exit;
    FTextsDialog := False;
    LMouseDown := False;
-   if Point.TextManager <> nil then Point.TextManager.UpdateResults := False;
+   if HasText then Point.TextManager.UpdateResults := False;
    if not OK then begin
-    if not UpdateResults then Point.FreeTextManager;
+    if HasText and not UpdateResults then Point.FreeTextManager;
    end else
-   if LastPrim <> nil then
+   if HasText and (LastPrim <> nil) then
     try
      D := TTwig(LastPrim).Coord[0];
      Point.XDot := D.XDot;
@@ -432,7 +437,14 @@ begin
   end;
  FTextsDialog := True;
 // длина последнего нарисованного примитива (дендро: протяженность изгороди)
- if LastPrim <> nil then GLastPrimLength := TTwig(LastPrim).GetLength else GLastPrimLength := -1;
+ if HasText then
+  if LastPrim <> nil then GLastPrimLength := TTwig(LastPrim).GetLength else GLastPrimLength := -1;
+ EditPointAttributes(HasText, Done);
+end;
+
+procedure TMouseTopo.EditPointAttributes(HasText: Boolean; const Done: TTextsDone);
+begin
+ if not HasText then Done(True) else
  if VarSetForm1 > 0 then
   Point.TextManager.SetTexts2(Twigs, Point, False, VarSetForm1, Done)
  else
@@ -704,10 +716,10 @@ procedure TMouseTopo.AskPerLine(X1, Y1, X2, Y2: Double);
 begin
  if Distance(X1, Y1, X2, Y2) <= 0.001 then exit;
  TDialogService.InputQuery('Знаки по створу', ['Количество частей', 'Знаки в концах створа (1 - да, 0 - нет)'], ['2', '1'],
-  procedure(const AResult: TModalResult; const AValues: array of string)
+  procedure(const AResult: System.UITypes.TModalResult; const AValues: array of string)
   var N: Integer;
   begin
-   if AResult <> mrOk then exit;
+   if AResult <> System.UITypes.mrOk then exit;
    N := StrToIntDef(Trim(AValues[0]), 0);
    if N < 1 then exit;
    SetPPerLine(X1, Y1, X2, Y2, N, Trim(AValues[1]) = '1');

@@ -45,6 +45,8 @@ type
   private
    fOnCreateLine: TNotifyEvent;
    function GetHatchTwig(Index: Integer): TTwig;
+  protected
+   procedure LineInserted(Lot: TLot); virtual;
   public
    X0, Y0: Double;
    fixLength: Double;
@@ -1071,6 +1073,10 @@ begin
   end;
 end;
 
+procedure TMousePainter.LineInserted(Lot: TLot);
+begin
+end;
+
 procedure TMousePainter.mpCreatePrim(Form:TForm2;itsEndOfMultiLine:boolean = False);
 var DrawTwig,RectTwig:TTwig;Lot:TLot;
     R1:TRect;
@@ -1249,6 +1255,7 @@ If mpTwig<>nil then With Twigs do begin
                          Twigs.Insert(Twg_Lot,Lot);
                          // делаем из дуг точки
                            CreateLotArcTwig;
+                         if LOperation = sysDrawLine then LineInserted(Lot);
                          TPrimUndo(Self.Undo.AddUndoItem(TPrimUndo.Create(Form,LU_AddPrim,'Undo.AddNewPrim...em_Create...'+IntToStr(LOperation)))).AddModifiedPrim(Lot);
                        end;
                       end else begin

@@ -93,7 +93,6 @@ type
     procedure UpDown2Click(Sender: TObject);
     procedure UpdateRadiusHints;
    // знак вида Tag на вкладке дендро-знаков панели точечных знаков
-    function SelectDendroZnak(Tag: Integer): Boolean;
    // операции ЗН (pOprZN) и актуализация (pActual) старой программы
     function DendroFrame: TFrameDendro;
     function JSONFrame: TFrameJSON;
@@ -122,6 +121,7 @@ type
   protected
     FCloseConfirmed: Boolean; // ответ о сохранении перед закрытием получен
     FOpenConfirmed: Boolean;  // ответ о сохранении перед открытием получен
+    function SelectDendroZnak(Tag: Integer): Boolean;
     function DendroButtonClick(Sender: TObject): Boolean; override;
     procedure OpenGmfFileSkia(const LocalPath: string); override;
     procedure MapOpened(const LocalPath: string; NewMap: Boolean); override;

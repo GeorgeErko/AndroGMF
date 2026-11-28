@@ -51,9 +51,13 @@ type
     procedure UIMetricsChanged(const Sender: TObject; const M: TMessage);
     function GetDialogClientWidth: Single;
     procedure SetDialogClientWidth(const Value: Single);
+    function GetDialogClientHeight: Single;
+    procedure SetDialogClientHeight(const Value: Single);
   protected
     procedure Loaded; override;
     procedure DoClose(var CloseAction: TCloseAction); override;
+   // Прозрачность подложки и фона диалога на панели, независимо от его элементов.
+    procedure SetDialogBackgroundOpacity(const Value: Single);
    // размеры UI - элементам формы
     procedure ApplyUI; virtual;
    // нажатие на форме-хозяине, пока этот диалог открыт на ней панелью (Android):
@@ -72,6 +76,7 @@ type
    // изменении панель меняет ширину); вместо ClientWidth в диалогах, меняющих
    // свою ширину (панель истории VarSetDlg1-3)
     property DialogClientWidth: Single read GetDialogClientWidth write SetDialogClientWidth;
+    property DialogClientHeight: Single read GetDialogClientHeight write SetDialogClientHeight;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   end;
@@ -193,7 +198,7 @@ type
     constructor Create(ADialog: TForm; AHostForm: TCommonCustomForm; const AResultProc: TDialogResultProc);
     destructor Destroy; override;
     procedure Show;
-    procedure UpdateSize;
+    procedure UpdateSize(Sender: TObject = nil);
     procedure Closed(R: TModalResult);
   end;
 
@@ -317,6 +322,7 @@ begin
  FContent.Align := TAlignLayout.Client;
  FContent.Parent := FPanel;
  UpdateSize;
+ FBack.OnResize := UpdateSize;
  for I := 0 to FDialog.ChildrenCount - 1 do
   if FDialog.Children[I] is TControl then FControls.Add(TControl(FDialog.Children[I]));
  for C in FControls do C.Parent := FContent;
@@ -329,18 +335,19 @@ end;
 // размер панели: содержимое - размер диалога (FDialogWidth/Height), плюс
 // заголовок и рамка; не больше окна. Тень выступает за панель справа и снизу
 // на DialogShadowOffset, слева и сверху - на DialogShadowEdge
-procedure TDialogHost.UpdateSize;
-var W, H: Single;
+procedure TDialogHost.UpdateSize(Sender: TObject);
+var W, H, OuterSpace: Single;
 begin
- if FPanel = nil then exit;
+ OuterSpace := 16 + DialogShadowOffset + DialogShadowEdge;
+ if (FPanel = nil) or (FHostForm.ClientWidth <= OuterSpace) or (FHostForm.ClientHeight <= OuterSpace) then exit;
  W := FDialog.FDialogWidth;
  H := FDialog.FDialogHeight;
  if W <= 0 then W := FDialog.ClientWidth;
  if H <= 0 then H := FDialog.ClientHeight;
  W := W + 2 * DialogBorderWidth;
  H := H + 2 * DialogBorderWidth + UI.Metrics.TitleHeight;
- W := Min(W, FHostForm.ClientWidth - 16 - DialogShadowOffset - DialogShadowEdge);
- H := Min(H, FHostForm.ClientHeight - 16 - DialogShadowOffset - DialogShadowEdge);
+ W := Min(W, FHostForm.ClientWidth - OuterSpace);
+ H := Min(H, FHostForm.ClientHeight - OuterSpace);
  FFrame.Width := W + DialogShadowEdge + DialogShadowOffset;
  FFrame.Height := H + DialogShadowEdge + DialogShadowOffset;
  FShadow.SetBounds(0, 0, FFrame.Width, FFrame.Height);
@@ -392,6 +399,7 @@ begin
  DialogStack.Remove(Self);
  Back := FBack;
  FBack := nil;
+ Back.OnResize := nil;
  Back.Parent := nil;
  Proc := FResultProc;
  FResultProc := nil;
@@ -478,6 +486,22 @@ begin
  H.Closed(ModalResult);
 end;
 
+procedure TForm.SetDialogBackgroundOpacity(const Value: Single);
+var Host: TDialogHost;
+    Opacity: Single;
+function ScaleAlpha(Color: TAlphaColor): TAlphaColor;
+begin
+ Result := (Color and $00FFFFFF) or (TAlphaColor(Round((Color shr 24) * Opacity)) shl 24);
+end;
+begin
+ if FDialogHost = nil then exit;
+ Host := TDialogHost(FDialogHost);
+ Opacity := EnsureRange(Value, 0, 1);
+ Host.FBack.Fill.Color := ScaleAlpha(DialogShade);
+ Host.FPanel.Fill.Color := ScaleAlpha(UI.PanelColor);
+ Host.FShadow.Opacity := Opacity;
+end;
+
 procedure TForm.EndDialog(R: TModalResult);
 begin
  ModalResult := R;
@@ -498,6 +522,24 @@ begin
  FDialogWidth := Value;
 {$IF not (DEFINED(ANDROID) or DEFINED(IOS))}
  ClientWidth := Round(Value);
+{$ENDIF}
+ if FDialogHost <> nil then TDialogHost(FDialogHost).UpdateSize;
+end;
+
+function TForm.GetDialogClientHeight: Single;
+begin
+{$IF DEFINED(ANDROID) or DEFINED(IOS)}
+ Result := FDialogHeight;
+{$ELSE}
+ Result := ClientHeight;
+{$ENDIF}
+end;
+
+procedure TForm.SetDialogClientHeight(const Value: Single);
+begin
+ FDialogHeight := Value;
+{$IF not (DEFINED(ANDROID) or DEFINED(IOS))}
+ ClientHeight := Round(Value);
 {$ENDIF}
  if FDialogHost <> nil then TDialogHost(FDialogHost).UpdateSize;
 end;

@@ -134,6 +134,7 @@ uses
   objMouseDraw32 in 'Geomaster\objMouseDraw32.pas',
   objMouseSelect32 in 'Geomaster\objMouseSelect32.pas',
   objTopo32 in 'Geomaster\objTopo32.pas',
+  objMouseDendro in 'Geomaster\objMouseDendro.pas',
   objDataZnk32 in 'Geomaster\objDataZnk32.pas',
   objAddZas32 in 'Geomaster\objAddZas32.pas',
   objSbor32 in 'Geomaster\objSbor32.pas',
@@ -152,7 +153,12 @@ uses
   GPSReceiver in 'GPSReceiver.pas',
   instGPSFrame in 'instGPSFrame.pas' {InstGPSFrame: TFrame},
   WinSpeech in 'WinSpeech.pas',
-  objMouseView32 in 'Geomaster\objMouseView32.pas';
+  objMouseView32 in 'Geomaster\objMouseView32.pas',
+  FrmPerechetka in 'FrmPerechetka.pas',
+  FrmSpeciesEditor in 'FrmSpeciesEditor.pas' {SpeciesEditorFrame: TFrame},
+  FrameDendroMultiChoice in 'FrameDendroMultiChoice.pas' {DendroMultiChoiceFrame: TFrame},
+  PerechetkaUsage in 'PerechetkaUsage.pas',
+  MainFrmDendro2 in 'MainFrmDendro2.pas' {MainFormDendro2};
 
 {$R *.res}
 
@@ -172,7 +178,7 @@ begin
 {$ENDIF}
   Application.Initialize;
   UnfixButtonHeights; // высота кнопок и тулбаров - из формы, не из стиля (AppUI)
-   Application.CreateForm(TMainFormDendro, MainFormDendro);
+  Application.CreateForm(TMainFormDendro2, MainFormDendro2);
   Application.Run;
 end.
 
