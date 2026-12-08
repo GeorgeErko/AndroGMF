@@ -31,15 +31,15 @@ type
     procedure btnOpenClick(Sender: TObject);
     procedure btnCloseClick(Sender: TObject);
     procedure btnDeleteClick(Sender: TObject);
-    procedure ListView1Click(Sender: TObject);
     procedure ListView1ItemClick(const Sender: TObject; const AItem: TListViewItem);
-    procedure ListView1DblClick(Sender: TObject);
     procedure FormShow(Sender: TObject);
   private
     FAndroidDialogSetup: Boolean;
     FBaseDir: string;
     FRootDir: string;
     FCurrentDir: string;
+    FPendingDir: string;
+    procedure OpenPendingDirectory;
     procedure SetupAndroidDialog;
     procedure RefreshFiles;
     procedure RefreshPath(const ADir: string);
@@ -49,6 +49,7 @@ type
     FCallback: TPickGmfFileCallback;
    // маски файлов через ';' (например '*.csv'); пусто - *.gmf и *.gpkg
     FileMask: string;
+    destructor Destroy; override;
     property BaseDir: string read FBaseDir write SetBaseDir;
     procedure Init(const ACallback: TPickGmfFileCallback);
   end;
@@ -127,6 +128,12 @@ begin
  if Dir <> nil then
   Result := JStringToString(Dir.getAbsolutePath);
 {$ENDIF}
+end;
+
+destructor TlocalOpenForm.Destroy;
+begin
+ TThread.RemoveQueuedEvents(OpenPendingDirectory);
+ inherited;
 end;
 
 procedure TlocalOpenForm.Init(const ACallback: TPickGmfFileCallback);
@@ -251,8 +258,6 @@ begin
 {$IFDEF ANDROID}
 // SetupAndroidDialog;
 {$ENDIF}
- if ListView1 <> nil then
-  ListView1.OnDblClick := ListView1DblClick;
  RefreshFiles;
  btnOpen.Enabled := False;
  btnDelete.Enabled := False;
@@ -311,41 +316,22 @@ begin
   PanelRect.BringToFront;
 end;
 
-procedure TlocalOpenForm.ListView1Click(Sender: TObject);
-begin
- If ListView1.Selected <> nil then
- begin
-  btnOpen.Enabled := (ListView1.Selected.TagString <> '') and (ListView1.Selected.Tag = 0);
-  btnDelete.Enabled := btnOpen.Enabled;
- end;
-end;
-
-// OnItemClick - после смены выделения (OnClick списка приходит до нее, и кнопка
-// открытия становилась доступна только со второго щелчка)
 procedure TlocalOpenForm.ListView1ItemClick(const Sender: TObject; const AItem: TListViewItem);
 begin
- ListView1Click(Sender);
+ if FPendingDir <> '' then exit;
+ btnOpen.Enabled := (AItem.TagString <> '') and (AItem.Tag = 0);
+ btnDelete.Enabled := btnOpen.Enabled;
+ if (AItem.TagString = '') or (AItem.Tag = 0) then exit;
+ FPendingDir := AItem.TagString;
+ // Обновляем список после того, как ListView закончит обработку щелчка.
+ TThread.ForceQueue(nil, OpenPendingDirectory);
 end;
 
-procedure TlocalOpenForm.ListView1DblClick(Sender: TObject);
-var
- Item: TListItem;
- Path: string;
+procedure TlocalOpenForm.OpenPendingDirectory;
 begin
- if ListView1 = nil then Exit;
- Item := ListView1.Selected;
- if Item <> nil then Path := Item.TagString else Path := '';
- if (Item <> nil) and (Path <> '') and (Item.Tag <> 0) then
- begin
-  FCurrentDir := Path;
-  RefreshFiles;
-  btnOpen.Enabled := False;
-  btnDelete.Enabled := False;
-  Exit;
- end;
- if (Item <> nil) and (Item.Tag = 0) then
-  ListView1Click(Sender);
-//  btnOpenClick(Sender);
+ FCurrentDir := FPendingDir;
+ FPendingDir := '';
+ RefreshFiles;
 end;
 
 procedure TlocalOpenForm.btnDeleteClick(Sender: TObject);

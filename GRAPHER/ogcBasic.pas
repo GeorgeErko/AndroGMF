@@ -125,10 +125,13 @@ type
                         // захвата примитива resObject
    resObject : Pointer; // захваченный примитив
    resCaptureOf: TCaptureKind;
+   resX, resY: Double; // вычисленная примитивом точка захвата
+   resPointValid: Boolean;
    function ClearParams(CaptureDef: TSetOfCapture = [ckPoint, ckLine, ckPolygon]): TCaptureRec;
   // проверка: установлена точка захвата, или ее необходимо установить
    function nullPoint: Boolean;
    procedure SetCapPoint(X, Y: Double);
+   procedure SetResultPoint(X, Y: Double);
   end;
 
   TogsGeometry = class(TogsBasic)
@@ -1033,6 +1036,13 @@ procedure TCaptureRec.SetCapPoint(X, Y: Double);
 begin
  XCapture := X;
  YCapture := Y;
+end;
+
+procedure TCaptureRec.SetResultPoint(X, Y: Double);
+begin
+ resX := X;
+ resY := Y;
+ resPointValid := True;
 end;
 
 function CRClearParams(CaptureDef: TSetOfCapture = [ckPoint, ckLine, ckPolygon]): TCaptureRec;

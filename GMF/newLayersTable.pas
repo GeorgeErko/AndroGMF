@@ -127,7 +127,7 @@ type
   Procedure ShowLayerTable;
   Procedure CheckAllLayers(Check:boolean);
   Procedure SetMaxID(var ID:Extended);
-  Procedure AddLayer(PR:TResource);
+  Procedure AddLayer(PR:TResource; Parent:TResource=nil);
   Procedure AddSubLayer(PR:TResource);
   Function AddLayerByTemplate(Parent,Template:TResource):TResource;
   Procedure DeleteLayer(Index:Integer);
@@ -447,10 +447,10 @@ begin
  ID:=Max-0.01;
 end;
 
-procedure TLayerTable.AddLayer(PR: TResource);
+procedure TLayerTable.AddLayer(PR: TResource; Parent: TResource);
 begin
  If Round(PR.ID*100)=0 then SetMaxID(PR.ID);
- Layers.Insert(PR);
+ if Parent = nil then Layers.Insert(PR) else Parent.InsertLayer(PR);
  LinearLayers.Insert(PR);
  InvalidateLayerIndex;
 // If Assigned(OnChange) then OnChange(Self);
@@ -723,12 +723,19 @@ end;
 
 function TLayerTable.LoadFromFile(FileName: AnsiString;OnlyColor:boolean = False;OnlyCheck:boolean = False): boolean;
 var Buf:TBufStream;Table:TLayerTable;PR:TResource;I:Integer;
+    Loaded:TTwgObject;
 begin
  Buf:=TBufStream.InitFileStream(FileName,cmRead);
  try
-  Table:=TLayerTable(Buf.Get);
+  Loaded:=Buf.Get;
  except Result:=False;Buf.Free;exit;end;
  Buf.Free;
+ if not (Loaded is TLayerTable) then begin
+  Loaded.Free;
+  Result := False;
+  exit;
+ end;
+ Table := TLayerTable(Loaded);
  if not OnlyColor and not OnlyCheck then InvalidateLayerIndex;
  For I:=0 to Table.LinearLayers.Count-1 do begin
   PR:=LinearLayerName[Table.LinearLayer[I].RecString];
@@ -752,6 +759,7 @@ begin
 // !!! If Assigned(OnChange) then OnChange(Self);
 //
  Table.Free;
+ Result := True;
 end;
 
 procedure TLayerTable.SaveToFile(FileName: AnsiString);

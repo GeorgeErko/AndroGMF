@@ -24,6 +24,10 @@ interface
   Left,Top,Right,Bottom:TExtended80Rec;
  end;
 
+ const
+  LegacyMapStreamType = 10000;
+  MapStreamTypeWithLotByte = 10001;
+
   Type
    TBufStream = Class;
 
@@ -40,6 +44,8 @@ interface
  TStreamClass=Class of TTwgObject;
 
  TBufStream = Class(TTwgObject)
+  private
+    FLegacyMapPayload: Boolean;
   Public
     Status:Integer;
 //    Str:TStream;
@@ -61,6 +67,7 @@ interface
     Constructor InitClipboard(Mode:Word);
     Function Get : TTwgObject;
     Procedure Put(P : TTwgObject);
+    Procedure PutEmptyCollection;
     Function ReadStr : AnsiString;
     Function StrRead : PAnsiChar;
     Procedure WriteStr(P : AnsiString);
@@ -79,6 +86,7 @@ interface
     Function Seek(Offset : Longint; Origin : Word): Longint;
     Function FlushBuffer:boolean;
     Function CopyFrom(Source : TStream; Count : Longint): Longint;
+    property LegacyMapPayload: Boolean read FLegacyMapPayload;
     property Position : Longint read GetPos write SetPos;
     property Size : Longint read GetSize;
     property Stream :TStream read FStream;
@@ -317,6 +325,7 @@ Function TBufStream.Get: TTwgObject;
 var
   OType : SmallInt;
   i     : WORD;
+  PreviousLegacyMapPayload: Boolean;
 begin
 {000}
 //  If NrOfStRecs = 0 then
@@ -338,9 +347,15 @@ begin
 //    If BLOCK_DEBUG then WriteS(['Not_Found']);
     Raise EStreamError.CreateFmt('Не зарегистрирован тип %d',[OType]);
   end else begin
- //   If BLOCK_DEBUG then WriteS(['Load_begin']);
-    Get        := StreamRecords^[i].VmtLink.Load(Self);
-//    If BLOCK_DEBUG then WriteS(['Load_end']);
+    if (OType <> LegacyMapStreamType) and (OType <> MapStreamTypeWithLotByte) then
+     exit(StreamRecords^[i].VmtLink.Load(Self));
+    PreviousLegacyMapPayload := FLegacyMapPayload;
+    FLegacyMapPayload := OType = LegacyMapStreamType;
+    try
+     Result := StreamRecords^[i].VmtLink.Load(Self);
+    finally
+     FLegacyMapPayload := PreviousLegacyMapPayload;
+    end;
   end;
 end;
 
@@ -379,6 +394,19 @@ begin
       PutTrace(Self, P, StartPos, FStream.Position, PutDepth);
     end;
   end;
+end;
+
+// Устаревшее поле GMF, которое старые загрузчики ожидают как коллекцию.
+procedure TBufStream.PutEmptyCollection;
+var
+ Collection: PCollection;
+begin
+ Collection := PCollection.Create(1);
+ try
+  Put(Collection);
+ finally
+  Collection.Free;
+ end;
 end;
 
 // строки в потоке - байты cp1251 (формат файлов Geomaster); перекодировка

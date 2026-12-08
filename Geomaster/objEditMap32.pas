@@ -34,7 +34,7 @@ interface
 
 uses System.Classes, System.SysUtils, System.Types, System.UITypes, System.Skia, FMX.Graphics,
      Collect, ogcBasic, TwgDraw, EcDot, EcLot, WpTwigs, WpArcs, WptForm2,
-     SelectedObjects, mpMarker,
+     SelectedObjects, mpMarker, newResource,
      objMouse32, objMouseSelect32, objMouseDraw32, drawTwigs32;
 
 const
@@ -165,6 +165,7 @@ type
    Procedure SelectObjectByIndex(LotIndex_, AnyIndex_: Integer);
    Procedure SelectAll;
    Procedure SelectAllObjects;
+   Procedure SelectObjectsByLayer(Layer: TResource; IncludeChildren, Areas, Lines, Points, Texts: Boolean);
   // команды меню выделенных объектов (FrameObjects) по коду (Tag пункта)
    Procedure DoCommand(Tag: Integer);
    Function CommandEnabled(Tag: Integer): Boolean;
@@ -432,7 +433,6 @@ begin
  // DrawTwig зарегистрирована в OrthoTwigs (OnDestroy), а inherited пересоздает
  // OrthoTwigs - освобождаем ее раньше
   if DrawTwig <> nil then FreeAndNil(DrawTwig);
-  inherited Destroy;
   Error := '1';
   fActiveTwigs.DeleteAll;
   fActiveTwigs.Free;
@@ -473,6 +473,7 @@ begin
   propMergeObject.Free;
   propMergeObject := nil;
  end;
+ inherited Destroy;
 end;
 
 function TEditMap.GetActiveLot(Index: Integer): TLot;
@@ -529,6 +530,26 @@ var Obj: TTwgObject;
     W: Byte;
     I, J: Integer;
     Lot: TLot;
+    MovesTwigVertex: Boolean;
+    Entry: TPrimUndo;
+//
+procedure CaptureMovedLots;
+var I: Integer;
+    Root: TTwig;
+    Moved: TDictionary<TObject, Byte>;
+begin
+ Moved := TDictionary<TObject, Byte>.Create;
+ try
+  for I := 0 to ObjectPoints.selPoints.Count - 1 do begin
+   Root := ObjectPoints.selPoint[I].RootTwig;
+   if Root <> nil then Moved.AddOrSetValue(Root, 0);
+  end;
+  Entry.CaptureMovedLots(Moved, fActiveLots);
+ finally
+  Moved.Free;
+ end;
+end;
+//
 begin
  if not (ShiftPress and ControlPress) then begin
   inherited MouseDown(Form, Button, Shift, X, Y, Hook);
@@ -615,16 +636,27 @@ begin
    // длина и угол AccuDraw - от исходного положения вершины
     FixAngleXY(ObjectPoints.XSelect, ObjectPoints.YSelect, accAngle, fixLength, X2, Y2);
     FixLengthXY(ObjectPoints.XSelect, ObjectPoints.YSelect, fixLength, X2, Y2);
+    MovesTwigVertex := False;
+    for I := 0 to ObjectPoints.selPoints.Count - 1 do
+     if ObjectPoints.selPoint[I].RootTwig <> nil then begin
+      MovesTwigVertex := True;
+      break;
+     end;
     Undo.StartTransAction;
     fActiveLots.DeleteAll;
-    emFilterActiveLot(ObjectPoints.XSelect, ObjectPoints.YSelect);
-    Undo.AddUndoItem(TPrimUndo.Create(Form, LU_ModifiedPrim, 'UndoLotsModified...em_MovePoint'));
-    for I := 0 to fActiveLots.Count - 1 do TPrimUndo(Undo.Last).AddModifiedPrim(ActiveLot[I]);
+    Entry := TPrimUndo.Create(Form, LU_ModifiedPrim, 'UndoLotsModified...em_MovePoint');
+    Undo.AddUndoItem(Entry);
+    if MovesTwigVertex then CaptureMovedLots;
     for I := 0 to ObjectPoints.selPoints.Count - 1 do
-     if ObjectPoints.selPoint[I].Twig = nil then TPrimUndo(Undo.Last).AddModifiedPrim(ObjectPoints.selPoint[I].Dot);
+     if ObjectPoints.selPoint[I].Twig = nil then Entry.AddModifiedPrim(ObjectPoints.selPoint[I].Dot);
     if ObjectPoints.SetXY(X2, Y2) then begin
      Modified;
-     if emInsertPointInTwig(X2, Y2, nil, ObjectPoints) > 0 then Objects.DeleteAll;
+     if MovesTwigVertex then
+      if emInsertPointInTwig(X2, Y2, nil, ObjectPoints) > 0 then Objects.DeleteAll;
+{$IFDEF DEBUG}
+     for I := 0 to ObjectPoints.selPoints.Count - 1 do
+      if ObjectPoints.selPoint[I].RootTwig = nil then Undo.TracePoint('point.edited', ObjectPoints.selPoint[I].Dot, Undo.Last);
+{$ENDIF}
      Undo.Commit;
     // все объекты, участвовавшие в перемещении - Modified и перестроение в сцене
      emObjectPointsMoved;
@@ -1075,6 +1107,9 @@ end;
 begin
  Result := nil;
  TypeLot := 0;
+// Временный предел поиска по высоте видимого фрагмента карты.
+ if Selector.GGraphSet.PaintFragment < 1 then Selector.GGraphSet.PaintFragment := 300;
+ if Selector.YGeoRasst(Selector.Drawer.Height) > Selector.GGraphSet.PaintFragment then exit;
  if (Twigs.Twigs.TwigsCount = 1) and (Twigs.Twigs.AnyCount = 0) then exit;
 // сначала привязка: точечный объект под курсором
  timerNoStarting := True;
@@ -1223,11 +1258,11 @@ begin
  Moved := TDictionary<Pointer, Byte>.Create;
  Changed := TList<TObject>.Create;
  try
-  emFilterActiveLot(X2, Y2);
-  for I := 0 to fActiveLots.Count - 1 do Add(ActiveLot[I]);
   for I := 0 to ObjectPoints.selPoints.Count - 1 do
    if ObjectPoints.selPoint[I].RootTwig = nil then Add(ObjectPoints.selPoint[I].Dot) else Moved.AddOrSetValue(ObjectPoints.selPoint[I].RootTwig, 0);
-  if Moved.Count > 0 then
+  if Moved.Count > 0 then begin
+   emFilterActiveLot(X2, Y2);
+   for I := 0 to fActiveLots.Count - 1 do Add(ActiveLot[I]);
    for I := 0 to Twigs.Twigs.LotsCount - 1 do begin
     Lot := Twigs.Twigs.LAt(I);
     for J := 0 to Lot.Coord.Count - 1 do
@@ -1236,8 +1271,14 @@ begin
       break;
      end;
    end;
+  end;
   for I := 0 to Changed.Count - 1 do begin
-   if Changed[I] is TLot then TLot(Changed[I]).SetMinMax(Twigs.Twigs);
+   if Changed[I] is TLot then begin
+    TLot(Changed[I]).SetMinMax(Twigs.Twigs);
+{$IFDEF DEBUG}
+    Undo.TraceLotRefs('lot.refs.after_move', TLot(Changed[I]), Undo.Last);
+{$ENDIF}
+   end;
    if Changed[I] is TTD then TTD(Changed[I]).Modified := True;
    SceneModified(Changed[I]);
   end;
@@ -1279,6 +1320,48 @@ begin
  for I := 0 to Twigs.Twigs.AnyCount - 1 do
   if TPointDot(Twigs.Twigs.AAt(I, B)).ClassHandle.Check = 1 then Objects.Insert(Twigs.Twigs.AAt(I, B));
  SelectionChanged;
+end;
+
+procedure TEditMap.SelectObjectsByLayer(Layer: TResource; IncludeChildren, Areas, Lines, Points, Texts: Boolean);
+var I: Integer;
+    B: Byte;
+    Lot: TLot;
+    PD: TPointDot;
+function MatchesLayer(L: TResource): Boolean;
+begin
+ Result := L = Layer;
+ if Result or not IncludeChildren then exit;
+ while L <> nil do begin
+  L := L.Parent;
+  if L = Layer then exit(True);
+ end;
+end;
+begin
+ if Layer = nil then exit;
+ Objects.Locked := True;
+ try
+  Objects.DeleteAll;
+  if Areas or Lines then
+   for I := Twigs.Twigs.LotsCount - 1 downto 0 do begin
+    Lot := Twigs.Twigs.LAt(I);
+    if (Lot = nil) or (Lot.Closed = 0) or not MatchesLayer(Lot.ClassHandle) then continue;
+    if ((Lot.TypeLot = 2) and Areas) or ((Lot.TypeLot = 1) and Lines) then Objects.Insert(Lot);
+   end;
+  if Points or Texts then
+   for I := 0 to Twigs.Twigs.AnyCount - 1 do begin
+    PD := Twigs.Twigs.AAt(I, B);
+    if (B <> TWG_Point) or (PD = nil) or not PD.isNoClosed or not MatchesLayer(PD.ClassHandle) then continue;
+    if PD is TDotText then begin
+     if Texts then Objects.Insert(PD);
+    end else if Points then Objects.Insert(PD);
+   end;
+ finally
+  Objects.Locked := False;
+ end;
+ Marker.Remove(GCanvas);
+ Objects.Update;
+ SelectionChanged;
+ UpdateImage;
 end;
 
 { команды меню выделенных объектов }
@@ -1349,6 +1432,7 @@ procedure TEditMap.emDeleteObjects;
 var I, Index: Integer;
     P: PCollection;
     Obj: TObject;
+    Entry: TPrimUndo;
 begin
  if Objects.Count = 0 then exit;
  P := PCollection.Create(1);
@@ -1359,19 +1443,26 @@ begin
   Marker.Remove(GCanvas);
   Undo.StartTransAction;
   try
-   Undo.AddUndoItem(TPrimUndo.Create(Twigs, LU_DeletedPrim, 'DeleteObjects...'));
+   Entry := TPrimUndo.Create(Twigs, LU_DeletedPrim, 'DeleteObjects...');
+   Undo.AddUndoItem(Entry);
    for I := 0 to P.Count - 1 do begin
     Obj := P[I];
     if Assigned(OnDeletePrim) and not OnDeletePrim(Obj) then continue;
     if Obj is TPointDot then Index := Twigs.Twigs.AnyLarge.IndexOf(Obj) else
     if Obj is TLot then Index := Twigs.Twigs.LotsLarge.IndexOf(Obj) else Index := -1;
     if Index = -1 then continue;
-    TPrimUndo(Undo.Last).AddModifiedPrim(Obj);
+    Entry.AddModifiedPrim(Obj);
    // картинка объекта убирается из сцены, пока объект еще существует
     Selector.UpdateImage(usmDelete, Obj);
     if Obj is TPointDot then Twigs.Twigs.DelAAt(Index) else Twigs.Twigs.AtDelete(TWG_Lot, Index);
    end;
-   Undo.Commit;
+   try
+    Twigs.ClassBuildII;
+    PackTwigs(False);
+    Entry.CaptureSurvivingLinks;
+   finally
+    Undo.Commit;
+   end;
   except
    on E: Exception do begin
     WriteIn(['emDeleteObjects exception ', E.Message]);
@@ -1385,9 +1476,6 @@ begin
  OrthoTwigs.Free;
  OrthoTwigs := TOrthoTwigs.Create;
  Modified;
-// ветви удаленных контуров остаются без контура (Rang = 0) - упаковка
- Twigs.ClassBuildII;
- PackTwigs(False);
  SelectionChanged;
  UpdateImage;
 end;
@@ -1487,7 +1575,6 @@ end;
 function TEditMap.Hint: String;
 var D: Double;
 begin
- Result := inherited Hint;
  D := xyNull;
  case LOperation of
   em_ObjectMove, em_Copy:
@@ -1495,7 +1582,8 @@ begin
   em_MoveObjectPoints:
    if ObjectPoints.selPoints.Count > 0 then D := Distance(ObjectPoints.XSelect, ObjectPoints.YSelect, X2, Y2);
  end;
- if D <> xyNull then Result := Result + '  Сдвиг = ' + FloatToStrF(D, ffFixed, 15, 3);
+ if D <> xyNull then Result := 'Сдвиг = ' + FloatToStrF(D, ffFixed, 15, 3)
+ else Result := inherited Hint;
 end;
 
 procedure TEditMap.ShowAccuDraw;
@@ -1735,7 +1823,9 @@ end;
 function TEditMap.emModifyObjects(const UndoName: String; Apply: TProc<Boolean>): Boolean;
 var I, J: Integer;
     Lot: TLot;
-    P, LotCol: PCollection;
+    Moved: TDictionary<TObject, Byte>;
+    LotCol: PCollection;
+    Entry: TPrimUndo;
     Changed: TList<TObject>;
     notModified: Boolean;
 procedure AddChanged(Obj: TObject);
@@ -1744,32 +1834,32 @@ begin
 end;
 procedure Recalc;
 var I: Integer;
+    Obj: TObject;
 begin
- for I := 0 to P.Count - 1 do TTwig(P[I]).Calculate;
+ for Obj in Moved.Keys do TTwig(Obj).Calculate;
  for I := 0 to Changed.Count - 1 do
   if Changed[I] is TLot then TLot(Changed[I]).SetMinMax(Twigs.Twigs);
 end;
 begin
  Result := False;
  if Objects.Count = 0 then exit;
- P := PCollection.Create(1);
+ Moved := TDictionary<TObject, Byte>.Create;
  LotCol := PCollection.Create(1);
  Changed := TList<TObject>.Create;
  try
   Undo.StartTransAction;
   try
-   Undo.AddUndoItem(TPrimUndo.Create(Twigs, LU_ModifiedPrim, UndoName));
+   Entry := TPrimUndo.Create(Twigs, LU_ModifiedPrim, UndoName);
+   Undo.AddUndoItem(Entry);
    for I := 0 to Objects.Count - 1 do begin
     AddChanged(Objects[I]);
-    if TObject(Objects[I]) is TPointDot then TPrimUndo(Undo.Last).AddModifiedPrim(Objects[I]) else
+    if TObject(Objects[I]) is TPointDot then Entry.AddModifiedPrim(Objects[I]) else
     if TObject(Objects[I]) is TLot then begin
      Lot := Objects[I];
-     for J := 0 to Lot.Coord.Count - 1 do if P.IndexOf(Lot.GetTwig(Twigs.Twigs, J)) = -1 then P.Insert(Lot.GetTwig(Twigs.Twigs, J));
+     for J := 0 to Lot.Coord.Count - 1 do Moved.AddOrSetValue(Lot.GetTwig(Twigs.Twigs, J), 0);
     end;
    end;
-   for I := 0 to Twigs.Twigs.LotsCount - 1 do TLot(Twigs.Twigs.LAt(I)).CreateLotsView(Twigs.Twigs);
-   Twigs.ModifiedTwigsUndo(P, LotCol, nil, True);
-   for I := 1 to Twigs.Twigs.TwigsCount - 1 do TTwig(Twigs.Twigs.TAt(I)).FreeLotsView;
+   Entry.CaptureMovedLots(Moved, LotCol);
    for I := 0 to LotCol.Count - 1 do AddChanged(LotCol[I]);
    Apply(False);
    Recalc;
@@ -1786,6 +1876,11 @@ begin
     Undo.RollBack;
     exit;
    end;
+{$IFDEF DEBUG}
+   for I := 0 to Changed.Count - 1 do
+    if Changed[I] is TLot then Undo.TraceLotRefs('lot.refs.after_move', TLot(Changed[I]), Entry)
+    else Undo.TracePoint('point.edited', Changed[I], Entry);
+{$ENDIF}
    Undo.Commit;
    Modified;
    Twigs.ClassBuildII;
@@ -1802,8 +1897,7 @@ begin
    end;
   end;
  finally
-  P.DeleteAll;
-  P.Free;
+  Moved.Free;
   LotCol.DeleteAll;
   LotCol.Free;
   Changed.Free;

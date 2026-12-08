@@ -14,6 +14,7 @@ uses Classes, SysUtils, System.UITypes, System.JSON, FMX.Graphics,
 
 type
   TgmfBlock = class;
+  TgmfHatchStyle = class;
 
   { TgmfSpacer - объект для захвата сложных примитивов через методы
                  отрисовки их частей, где вместо рисования части сложного
@@ -238,6 +239,7 @@ type
    fSign : Pointer;//TSquare_Sign;
    fColorBy: TColorBy;
    fColor : TColor;
+   fHatch: TgmfHatchStyle;
    function GetSign: Pointer; override;
    procedure SetSign(AValue: Pointer); override;
    procedure SetColorBy(AValue: TColorBy); override;
@@ -265,8 +267,7 @@ type
    Name: String;
    ID: Integer;
    Geometry: TogsGeometryCollection;
-   constructor Create(Selector: TogsSelector; Name_: String; ID_: Integer; X_, Y_,
-    Z_: Double);
+   constructor Create(Selector: TogsSelector; Name_: String; ID_: Integer; X_, Y_, Z_: Double);
    destructor Destroy; override;
    procedure Clear; override;
   //
@@ -291,7 +292,7 @@ type
  { TgmfFiller - площадная векторно-растровая заливка полигонов}
 
  TgmfHatchStyle = class(TgmfPoint)
-
+  ogsHatch: TogsProperties;
  end;
 
  // сортировка пространственных данных, аналогично GMF-сортировке
@@ -354,6 +355,7 @@ begin
   Params.resCapture := Dist;
   Params.resCaptureOf := ckLine;
   Params.resObject := Self;
+  Params.SetResultPoint(X1, Y1);
   Result := True;
  end else
   Result := False;
@@ -408,6 +410,7 @@ begin
   CaptureRec.resCapture := Dist;
   CaptureRec.resCaptureOf := ckLine;
   CaptureRec.resObject := CaptureRec.CaptureObject;
+  CaptureRec.SetResultPoint(PX, PY);
  end;
 end;
 
@@ -428,12 +431,12 @@ begin
  Col := circle(XA, YA, Radius, N);
  For I := 0 to Col.Count - 2 do begin
   D1 := Col[I]; D2 := Col[I + 1];
-  Dist := ogsSelector.pixDist(Dist_Point_Edge(CaptureRec.XCapture, CaptureRec.YCapture,
-                                               D1.XDot, D1.YDot, D2.XDot, D2.YDot, PX, PY));
+  Dist := ogsSelector.pixDist(Dist_Point_Edge(CaptureRec.XCapture, CaptureRec.YCapture, D1.XDot, D1.YDot, D2.XDot, D2.YDot, PX, PY));
   If Dist <= CaptureRec.CaptureParam then begin
    CaptureRec.resCapture := Dist;
    CaptureRec.resCaptureOf := ckLine;
    CaptureRec.resObject := CaptureRec.CaptureObject;
+   CaptureRec.SetResultPoint(PX, PY);
    break
   end;
  end;
@@ -592,9 +595,11 @@ var FC: TFontCollect;
     txtString: TogsTextString;
     Index: Integer;
 begin
-Index := ogsFontManager.FindBy(FontName, ItalicBold(Bl, It), FC);
+ FC := nil;
+ Index := -1;
+ if ogsFontManager.Count > 0 then Index := ogsFontManager.FindBy(FontName, ItalicBold(Bl, It), FC);
  If (FC = nil) then begin
-  WriteIn(['Не найден шрифт: ' + FontName]);
+  WriteIn(['Не найден шрифт: ', FontName, '; загружено: ', ogsFontManager.Count]);
   exit;
  end;
 // загружаем шрифт из файла
@@ -761,9 +766,10 @@ begin
 end;
 
 procedure TgmfLineType.UpdateBlockTableItems(PSLib: TStrTypedCollection);
-var I: Integer;
+var I, J: Integer;
     PS: ogcLType.TLineStruct;
     Block: TgmfBlock;
+    BlockName: String;
 begin
 // WriteIn(['Update', Sign=nil]);
 If fSign = nil then exit;
@@ -771,7 +777,14 @@ fSign.Points.DeleteAll;
 for I:=0 to fSign.Structura.Count-1 do begin
  PS := fSign.Structura[I];
   If PS.BitOf = bt_Custom then begin
-   Block := TgmfBlock(PSLib.SearchBy(PS.Param4S));
+    BlockName := String(PS.Param4S);
+    Block := TgmfBlock(PSLib.SearchBy(UTF8Encode(Trim(BlockName))));
+    if Block = nil then
+     for J := 0 to PSLib.Count - 1 do
+      if SameText(Trim(TgmfBlock(PSLib.ItemData[J]).Name), Trim(BlockName)) then begin
+       Block := TgmfBlock(PSLib.ItemData[J]);
+       break;
+      end;
   // WriteIn(['Block=', Block = nil]);
    If Block <> nil then
     fSign.Points.Add(Block) else

@@ -27,6 +27,7 @@ interface uses System.Classes, System.SysUtils, System.Types, System.UITypes, Sy
 const
   Lo_MoveText = 931;
   Lo_TextZnak = 2001;
+  Lo_TreeHint = 2003;
 
 type
 // признак жизни обработчика для отложенного результата диалога атрибутов
@@ -52,8 +53,10 @@ type
    FDx, FDy, FDA, FK: Double;
    FBX, FBY: array[0..3] of Double;
    FPrimUndo: TPrimUndo;
+   FTreeHint: String;
    function TextMarker(Bmp: TTwgBitmap; X, Y, R: Double): Integer;
    function GrabText(PD: TPointDot; Attr: Integer; Bmp: TTwgBitmap; X, Y, R: Double): Boolean;
+   function TreeHint(PD: TPointDot): String;
    procedure MovePoint(var X, Y: Double);
    procedure DrawTextMarkers(const Canvas: ISkCanvas);
    procedure ApplyAttrMove(PD: TPointDot);
@@ -61,6 +64,7 @@ type
   public
    VarSetForm1: Byte;     // 0 - TVarSetDlg; 1 - форма по виду насаждения
    PrevActiveDot: TPointDot; // знак под курсором
+   property TreeHintText: String read FTreeHint;
   //
    Constructor Create(ATwigs: Pointer; AFreeProc: TFreeProc); override;
    Destructor Destroy; override;
@@ -79,7 +83,8 @@ type
 
 implementation uses FMX.DialogService, UndoColNew, newSelector, newClassBuilder,
                     TextManager, ogcDrawerSkia, VarSetForm, VarSetForm1, VarSetForm2,
-                    VarSetForm3, Selector32, TwgColle, ogcBasic, Maths_Basic, drawTwigs32, newConsts;
+                    VarSetForm3, Selector32, TwgColle, ogcBasic, Maths_Basic, drawTwigs32, newConsts,
+                    newProperties;
 
 type
  TDataZnkAlive = class(TInterfacedObject, IDataZnkAlive)
@@ -186,6 +191,29 @@ begin
  FK := 1;
  FPrimUndo := TPrimUndo.Create(Twigs, LU_ModifiedPrim, 'UndoMoveText...Lo_MoveText');
  FPrimUndo.AddModifiedPrim(PD);
+end;
+
+// пользовательские свойства точечного объекта: имя начинается с '*';
+// системные свойства в подсказку не включаются
+function TDataZnkSet.TreeHint(PD: TPointDot): String;
+var
+ I: Integer;
+ Name: String;
+ Value: String;
+ Prop: TProperty;
+begin
+ Result := '';
+ if (PD = nil) or (PD.Properties = nil) then exit;
+ for I := 0 to PD.Properties.Count - 1 do begin
+  Prop := PD.Properties[I];
+  Name := String(Prop.PropName);
+  if (Name = '') or (Name[1] <> '*') then continue;
+  Delete(Name, 1, 1);
+  if Name = '' then continue;
+  if Prop.PropValue <> nil then Value := String(Prop.PropValue.Value) else Value := '';
+  if Result <> '' then Result := Result + sLineBreak;
+  Result := Result + Name + ': ' + Value;
+ end;
 end;
 
 // точка контура захваченной надписи после накопленного преобразования:
@@ -534,6 +562,16 @@ begin
   UpdateImage;
   exit;
  end;
+ if LOperation = Lo_TreeHint then begin
+  FTreeHint := '';
+  objTemporary := nil;
+  emGetDotMarker(X, Y, nil, Stvor_, objTemporary, False, False);
+  if (objTemporary is TPointDot) and not (objTemporary is TDotText) and
+     TPointDot(objTemporary).isNoClosed and TPointDot(objTemporary).isVisible then
+   FTreeHint := TreeHint(TPointDot(objTemporary));
+  UpdateImage;
+  exit;
+ end;
  if LOperation <> Lo_TextZnak then exit;
  emGetDotMarker(X, Y, nil, Stvor_, objTemporary, False, False);
  if (objTemporary is TPointDot) and not (objTemporary is TDotText) then PrevActiveDot := TPointDot(objTemporary) else PrevActiveDot := nil;
@@ -542,7 +580,11 @@ end;
 
 function TDataZnkSet.Hint: String;
 begin
- if LOperation = Lo_MoveText then Result := 'Надпись, атрибут знака: внутри контура - переместить, кружок - повернуть, квадрат - масштаб' else Result := inherited Hint;
+ if LOperation = Lo_MoveText then Result := 'Надпись, атрибут знака: внутри контура - переместить, кружок - повернуть, квадрат - масштаб' else
+ if LOperation = Lo_TreeHint then begin
+  if FTreeHint <> '' then Result := FTreeHint
+  else Result := 'Наведите указатель на точечный объект';
+ end else Result := inherited Hint;
 end;
 
 end.

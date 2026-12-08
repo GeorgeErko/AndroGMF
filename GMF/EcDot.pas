@@ -130,10 +130,6 @@ Interface uses System.Classes, Collect, TwgDraw, Lib,
      R,G,B:byte;
      Ugol:Single;
     {}
-     DataFonts:PCollection;
-     Fonts:PCollection;
-     Lines:PCollection;
-    {}
      NLot :Integer;
      Ins  :Integer;
      UID  :PAnsiChar;
@@ -163,8 +159,6 @@ Interface uses System.Classes, Collect, TwgDraw, Lib,
      TexX,TexY:Double;
      Trees:PCollection;
     {}
-     Buffer:TMemoryStream;
-    {}
      Selector:TSelector;
      Sect: TSect;
     //
@@ -193,8 +187,6 @@ Interface uses System.Classes, Collect, TwgDraw, Lib,
        Function      isVisible:Boolean;virtual;
        Function      isVisible2:Boolean;
     {}
-       Procedure     FreeDataFonts;
-    {}
 //      Function Hint:AnsiString;override;
        Function Closed:Boolean;
       Function isNoClosed:Boolean;
@@ -209,8 +201,6 @@ Interface uses System.Classes, Collect, TwgDraw, Lib,
      Procedure SetTextManager;
      Procedure ResetTextManager;
      Procedure CreateTextManager(Znak:TPoint_Sign = nil);
-     Procedure MoveFonts(Dx,Dy:Double);
-     Procedure MoveLines(Dx,Dy:Double);
     {GUID}
      Property GUIDStr:AnsiString read GetGUIDStr write SetGUIDStr;
     // блоки
@@ -536,13 +526,10 @@ begin
   CreateGUID(GUID);
   inherited Create(X,Y,W);
    TaheoIndex:=-1;//GMemMakeIndex;
-   DataFonts:=nil;
-   Fonts:=nil;
    ClassHandle:=nil;
    Code:=-1;
    Ugol:=0;
    Ins:=-1;
-   Lines:=PCollection.Create(1);
    Inv:=False;
    Z:=ZNull;
    Control:=False;
@@ -587,7 +574,6 @@ begin
   end;
  end;
  Sect := P.Sect;
- Buffer:=nil;
 end;
 
 constructor TPointDot.CreateAsPointDot_(P: TPointDot; AddCollections: Boolean;
@@ -601,22 +587,6 @@ begin
   XKoef:=P.XKoef;YKoef:=P.Ykoef;
   TaheoIndex:=P.TaheoIndex;
   What:=P.What;
-   if P.DataFonts=nil then DataFonts:=nil else
-   If AddCollections then
-    begin
-     DataFonts:=PCollection.Create(1);
-     For I:=0 to P.DataFonts.Count-1 do DataFonts.Insert(TEFont.CreateAsFont(P.DataFonts[I]));
-    end;
-   If P.Fonts=nil then Fonts:=nil else
-   If AddCollections then
-    begin
-     Fonts:=PCollection.Create(1);
-     For I:=0 to P.Fonts.Count-1 do Fonts.Insert(TEFont.CreateAsFont(P.Fonts[I]));
-    end;
-   Lines:=PCollection.Create(1);
-   If AddCollections then
-    For I:=0 to P.Lines.count-1 do
-     Lines.Insert(TClassTwig.CreateAsTwig(P.Lines[I],True));
    ClassHandle:=P.ClassHandle;
    Code:=P.Code;
    Ugol:=P.Ugol;
@@ -653,7 +623,6 @@ begin
     end;
   end;
   Sect:=P.Sect;
-  Buffer:=nil;
  end;
 
 constructor TPointDot.CreateZ(X, Y, Z1: Extended; C: Boolean; W: SmallInt);
@@ -704,13 +673,11 @@ constructor TPointDot.CreateTaheo(PR: TResource; TInd: Integer; Nm: AnsiString;
 
 destructor TPointDot.Destroy;
  begin
+  FreeAndNil(FDrawerObject);
   Inherited Destroy;
   If (TextManager<>nil) and (BlockTextBitmaps<>nil) then BlockTextBitmaps.DeleteAll;
   If TextManager<>nil then TextManager.Free;
   FreeAndNil(BlockTextBitmaps);
-  if DataFonts<>nil then DataFonts.Free;
-  if Fonts<>nil then Fonts.Free;
-  If Lines<>nil then Lines.Free;
 //  WriteS(['PI=',ParentIndex]);
   If Properties<>nil then Properties.Free;
   If Bind<>nil then Bind.Free;
@@ -846,7 +813,6 @@ begin
 //   try TGeoBlock(userObj).XText:=StrToFloat(S);except TGeoBlock(userObj).XText:=1;end;
    TGeoBlock(userObj).XText:=blockStretch;
  //  TGeoBlock(userObj).txtProperties:=Properties;
- //  buffer := nil;
   If {BlockVisible} True then begin
    Props := TGeoBlock(userObj).txtProperties;
    If Properties <> nil then TGeoBlock(userObj).txtProperties := Properties;
@@ -998,10 +964,6 @@ begin
    TGeoBlock(userObj).XText:=blockStretch;
    TGeoBlock(userObj).txtProperties:=Properties;
   end;
-{  If Buffer<>nil then begin
-  If (!!!! BlockVisible) then With BlockSect do
-   If(YRasst(Bottom-Top)>GGraphSet.fPntZnk) or (XRasst(Right-Left)>GGraphSet.fPntZnk) then DrawBuffer(Buffer,nil,GFontColEx);
-  end else}
   If {!!!! BlockVisible} True then
    Result:=userObj.Draw(Selector.GCanvas,XDot,YDot,Ugol,XKoef,YKoef,Extrusion,Inv);
 // if Properties<>nil then userObj.ReSetAttribs(Props);
@@ -1027,15 +989,6 @@ function TPointDot.isVisible2: Boolean;
  end;
 
 
-procedure TPointDot.FreeDataFonts;
- begin
-  If DataFonts<>nil then
-   begin
-    DataFonts.Free;
-    DataFonts:=nil;
-   end;
- end;
-
 function TPointDot.Closed: Boolean;
  begin
   Result:=False;
@@ -1043,6 +996,13 @@ function TPointDot.Closed: Boolean;
   If SqlClosed then Result:=True else
    Result:=ClassHandle.Check=0;
  end;
+
+procedure DiscardLegacyPointCollection(Stream: TBufStream);
+var Collection: TTwgObject;
+begin
+ Collection := Stream.Get;
+ Collection.Free;
+end;
 
 constructor TPointDot.Load(Stream: TBufStream);
  begin
@@ -1060,12 +1020,10 @@ constructor TPointDot.Load(Stream: TBufStream);
          begin
 	  Stream.Read(Ugol,SizeOf(Ugol));
           Stream.Read(Code,SizeOf(Code));
-          Fonts:=nil;
- //         Lines:=PCollection.Create(1);
          If Version>8 then
           begin
-           Fonts:=PCollection(Stream.Get);
-           Lines:=PCollection(Stream.Get);
+           DiscardLegacyPointCollection(Stream);
+           DiscardLegacyPointCollection(Stream);
             If Version>=11 then
              begin
               Stream.Read(NLot,SizeOf(NLot));
@@ -1076,7 +1034,7 @@ constructor TPointDot.Load(Stream: TBufStream);
           If Version>12 then
            begin
             Stream.Read(Ins,SizeOf(Ins));
-            DataFonts:=PCollection(Stream.Get);
+            DiscardLegacyPointCollection(Stream);
              If Version>13 then
               begin
                Stream.Read(Z,SizeOf(Z));
@@ -1085,16 +1043,12 @@ constructor TPointDot.Load(Stream: TBufStream);
            end else
            begin
             Ins:=-1;
-            DataFonts:=nil;
            end;
          end else
          begin
           Ugol:=0;
           Code:=-1;
           ClassHandle:=nil;
-          Lines:=PCollection.Create(1);
-          Fonts:=nil;
-          DataFonts:=nil;
           NLot:=0;Ins:=-1;
          end;
      Inv:=False;
@@ -1124,22 +1078,14 @@ var TI:ShortInt;
     Stream.Read(Ugol,SizeOf(Ugol));
     Stream.Read(Code,SizeOf(Code));
 //    Writeln(2);
-    Fonts:=PCollection(Stream.Get);
+    DiscardLegacyPointCollection(Stream);
 //    Writeln(3);
-    Lines:=PCollection(Stream.Get);
+    DiscardLegacyPointCollection(Stream);
 //    Writeln(4);
     Stream.Read(NLot,SizeOf(NLot));
     Stream.Read(Ins,SizeOf(Ins));
 //    Writeln(5,' ',Stream.Size,' ',Stream.Position);
-    If GCountDots = 432 then begin
-//    Writeln(111);
-     Collect432:=True;
-    end;
-    DataFonts:=PCollection(Stream.Get);
-    If GCountDots = 432 then begin
-//     Writeln(111);
-     Collect432:=False;
-    end;
+    DiscardLegacyPointCollection(Stream);
 //    Writeln(6);
     Stream.Read(Z,SizeOf(Z));
     Stream.Read(Control,SizeOf(Control));
@@ -1184,11 +1130,11 @@ var TI:ShortInt;
     Stream.Write(What,SizeOf(What));
     Stream.Write(Ugol,SizeOf(Ugol));
     Stream.Write(Code,SizeOf(Code));
-    Stream.Put(Fonts);
-    Stream.Put(Lines);
+    Stream.PutEmptyCollection; // Fonts
+    Stream.PutEmptyCollection; // Lines
     Stream.Write(NLot,SizeOf(NLot));
     Stream.Write(Ins,SizeOf(Ins));
-    Stream.Put(DataFonts);
+    Stream.PutEmptyCollection; // DataFonts
     Stream.Write(Z,SizeOf(Z));// WriteIn(['St Z ', Stream.Position]);
     Stream.Write(Control,SizeOf(Control));
     Stream.StrWrite(UID);// WriteIn(['St UID ', Stream.Position]);
@@ -1405,21 +1351,6 @@ begin
  if TextManager<>nil then TextManager.UpdateText(GlassFont);
 end;
 
-procedure TPointDot.MoveFonts(Dx, Dy: Double);
-var F:TEFont;I:Integer;
-begin
- If Fonts<>nil then
- For I:=0 to Fonts.Count-1 do begin
-  F:=Fonts[I];
-  F.XF:=F.XF+Dx;F.YF:=F.YF+Dy;
- end;
- If DataFonts<>nil then
- For I:=0 to DataFonts.Count-1 do begin
-  F:=DataFonts[I];
-  F.XF:=F.XF+Dx;F.YF:=F.YF+Dy;
- end;
-end;
-
 procedure TPointDot.CreateTextManager(Znak: TPoint_Sign);
 var P:PCollection;DT:TDwg_Text;I:Integer;
     N:Integer;PZ:TPoint_Sign;
@@ -1456,20 +1387,8 @@ end;
 
 procedure TPointDot.Move(Dx, Dy: Double);
 begin
- MoveFonts(Dx,Dy);
- MoveLines(Dx,Dy);
  XDot:=XDot+Dx;YDot:=YDot+Dy;
  If userObj<>nil then userObj.Move(Dx,Dy,0);
-end;
-
-procedure TPointDot.MoveLines(Dx, Dy: Double);
-var I:Integer;Tw:TTwig;
-begin
- If Lines=nil then Exit;
- For I:=0 to Lines.Count-1 do begin
-  Tw:=Lines[I];
-  Tw.Move(Dx,Dy);
- end;
 end;
 
 procedure TPointDot.AddUserObject(obj: TUserObject);
@@ -1714,6 +1633,7 @@ begin
  If Properties<>nil then
   For I:=0 to Properties.Count-1 do begin
    If Pos('*',Properties[I].PropName)=1 then begin PropNames.Add(Properties[I].PropName);propTypes.Add('AnsiString');propValues.Add(Properties[I].PropValue.Value);end;
+   If Pos('№',Properties[I].PropName)=1 then begin PropNames.Add(Properties[I].PropName);propTypes.Add('AnsiString');propValues.Add(Properties[I].PropValue.Value);end;
   end;
 end;
 

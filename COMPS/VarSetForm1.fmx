@@ -59,9 +59,9 @@ inherited VarSetDlg1: TVarSetDlg1
     OnClick = sbLastNumberClick
   end
   object hGrid: TStringGrid
-    HelpKeyword = 'ui:android:font-4'
     CanFocus = True
     ClipChildren = True
+    HelpKeyword = 'ui:android:font-4'
     Position.X = 588.000000000000000000
     Position.Y = 8.000000000000000000
     Size.Width = 257.000000000000000000

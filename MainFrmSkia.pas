@@ -57,6 +57,7 @@ type
     FIndicator: TAniIndicator;
     FIndicatorText: FMX.Objects.TText;
     FMapLoading: Boolean; // карта читается в фоновом потоке: сцена не рисуется
+    FMapSaveInPlace: Boolean;
     FOverlayStaticImage: ISkImage;
     FOverlayLiveImage: ISkImage;
     FOverlayStaticDirty: Boolean;
@@ -85,6 +86,9 @@ type
     FSnapGx, FSnapGy, FSnapDx, FSnapDy, FSnapScale: Double;
     FUnderlayOnly: Boolean; // RedrawUnderlay: следующий кадр - снимок сцены, если вид тот же
     FSceneDirty: Boolean;
+{$IFDEF DEBUG}
+    FHistoryFramePending: Boolean;
+{$ENDIF}
    // точки сегментов (SbShowPoints): вершины по What - 0, 10 (узловые), 20
    // (твердые); пересобираются, если карта изменилась
     FSegPoints: array[0..2] of TArray<TPointF>;
@@ -108,7 +112,7 @@ type
   //
     procedure SkPainterResize(Sender: TObject);
   //
-    procedure RenderSceneToBackbufferSkia;
+    procedure RenderSceneToBackbufferSkia(const BeforePrimitive: TProc<TObject> = nil);
     procedure SetPrimitiveBounds(Obj: TObject);
   //
     procedure btnOpenClickSkia(Sender: TObject);
@@ -135,6 +139,7 @@ type
     procedure PlaceSettingsFrame;
     procedure UpdateScaleLabel;
     procedure ResizeActiveRect;
+    procedure RecalcSelectorBounds;
   protected
     procedure Loaded; override;
     procedure SetSelectorParams; virtual;
@@ -143,17 +148,18 @@ type
     procedure InvalidateOverlayStatic;
     procedure InvalidateOverlayLive;
     procedure InvalidateOverlayAll;
+    procedure RefreshMapAfterHistory;
     procedure RepaintLive;
   // события мыши
     procedure SkPainterMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single); virtual;
     procedure SkPainterMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single); virtual;
     procedure SkPainterMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single); virtual;
-    procedure SkPainterMouseLeave(Sender: TObject);
+    procedure SkPainterMouseLeave(Sender: TObject); virtual;
     procedure SkPainterMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; var Handled: Boolean); virtual;
     procedure SkPainterGesture(Sender: TObject; const EventInfo: TGestureEventInfo; var Handled: Boolean);
   // Windows: перемещение и масштаб двумя пальцами по касаниям (StylusInput)
     procedure TouchPinch(Action: TStylusPinchAction; const Center, Delta: TPointF; Ratio: Single);
-    procedure SkPainterDblClick(Sender: TObject);
+    procedure FitView(RecalcBounds: Boolean = True);
   // рисование перед-после
     procedure PaintBefore(const ACanvas: ISkCanvas; const Rect: TRectF); virtual;
     procedure PaintAfter(const ACanvas: ISkCanvas; const Rect: TRectF); virtual;
@@ -169,9 +175,10 @@ type
     procedure UpdateStatusGeo(const X, Y: Single; Hint: String);
   // кнопки строки состояния - по установкам открытого файла
     procedure SyncStatusButtons;
-    procedure OpenGmfFileSkia(const LocalPath: string); virtual;
+    property MapSaveInPlace: Boolean read FMapSaveInPlace;
+    procedure OpenGmfFileSkia(const LocalPath: string; SaveInPlace: Boolean = False); virtual;
    // карта прочитана в фоновом потоке (F = nil - ошибка Err): установка на экран
-    procedure FinishOpenGmf(const LocalPath: string; F: TForm2; const Err: string);
+    procedure FinishOpenGmf(const LocalPath: string; F: TForm2; const Err: string; SaveInPlace: Boolean);
    // карта показана - действия наследников после открытия; NewMap = False -
    // новая не прочитана, на экране снова прежняя
     procedure MapOpened(const LocalPath: string; NewMap: Boolean); virtual;
@@ -207,7 +214,7 @@ uses Selector32, Collect, uExecRegisterClass, System.IOUtils, Writer, newProcs, 
 {$IFDEF ANDROID}
      , OpenForm, Androidapi.Helpers, Androidapi.JNI.Os, Androidapi.JNI.JavaTypes
 {$ENDIF}
-     , Lib, TwgColle;
+     , Lib, TwgColle, newResource, GmfPdfLayers{$IFDEF DEBUG}, UndoColNew{$ENDIF};
 
 type
   TBitmapAccess = class(TBitmap);
@@ -419,7 +426,10 @@ end;
 function TMainFormSkia.ExportSceneToPdf(const AFileName: string): string;
 var
   OutPath: string;
-  Stream: TFileStream;
+  Stream: TMemoryStream;
+  LayeredStream: TMemoryStream;
+  Output: TFileStream;
+  Layers: TGmfPdfLayers;
   Doc: ISkDocument;
   C: ISkCanvas;
   R: TRectF;
@@ -467,8 +477,11 @@ begin
   if ExtractFileExt(OutPath) = '' then
     OutPath := OutPath + '.pdf';
 
-  Stream := TFileStream.Create(OutPath, fmCreate);
+  Stream := TMemoryStream.Create;
+  Layers := nil;
+  LayeredStream := nil;
   try
+    Layers := TGmfPdfLayers.Create;
     Doc := TSkDocument.MakePDF(Stream);
     if Doc = nil then
       Exit;
@@ -488,7 +501,17 @@ begin
             WorldRect.Inflate(1000, 1000);
             FDrawerSkia.BeginFrame(C, WorldRect);
             try
-              RenderSceneToBackbufferSkia;
+              RenderSceneToBackbufferSkia(
+                procedure(Obj: TObject)
+                var
+                 MapLayer: TResource;
+                begin
+                 MapLayer := TTD(Obj).GetLayer;
+                 if (MapLayer <> nil) and (MapLayer.Check <> 0) then
+                  Layers.Mark(C, MapLayer, String(MapLayer.RecString))
+                 else
+                  Layers.Mark(C, nil, '');
+                end);
             finally
               FDrawerSkia.EndFrame;
             end;
@@ -503,7 +526,18 @@ begin
       Doc.EndPage;
       Doc.Close;
     end;
+    LayeredStream := TMemoryStream.Create;
+    Layers.WritePdf(Stream, LayeredStream);
+    Output := TFileStream.Create(OutPath, fmCreate);
+    try
+      LayeredStream.Position := 0;
+      Output.CopyFrom(LayeredStream, LayeredStream.Size);
+    finally
+      Output.Free;
+    end;
   finally
+    LayeredStream.Free;
+    Layers.Free;
     Stream.Free;
   end;
 
@@ -663,7 +697,7 @@ end;
 
 procedure TMainFormSkia.OpenGmfFile(const LocalPath: string);
 begin
-  OpenGmfFileSkia(LocalPath);
+  OpenGmfFileSkia(LocalPath, True);
 end;
 
 var GFontFiles: TStringList = nil; // зарегистрированные файлы шрифтов
@@ -709,7 +743,7 @@ begin
  end;
 end;
 
-procedure TMainFormSkia.OpenGmfFileSkia(const LocalPath: string);
+procedure TMainFormSkia.OpenGmfFileSkia(const LocalPath: string; SaveInPlace: Boolean);
 var
   Path: String;
   Src: string;
@@ -833,12 +867,12 @@ begin
     TThread.Queue(nil,
      procedure
      begin
-      FinishOpenGmf(Src, F, Err);
+      FinishOpenGmf(Src, F, Err, SaveInPlace);
      end);
    end).Start;
 end;
 
-procedure TMainFormSkia.FinishOpenGmf(const LocalPath: string; F: TForm2; const Err: string);
+procedure TMainFormSkia.FinishOpenGmf(const LocalPath: string; F: TForm2; const Err: string; SaveInPlace: Boolean);
 var
   I: Integer;
   B: Byte;
@@ -846,31 +880,7 @@ var
   Old: TForm2;
   NewMap: Boolean;
   MapPath: string;
-  procedure localSetGabarites;
-  var
-    I, J: Integer;
-    Twig: TTwig;
-    PP: TPointDot;
-    B: Byte;
-    Lot: TLot;
-  begin
-    for I := 1 to TwgForm.Twigs.TwigsCount - 1 do
-    begin
-      Twig := TwgForm.Twigs.TAt(I);
-      Twig.SetMinMax;
-      for J := 0 to Twig.Coord.Count - 1 do
-        Selector.AddCoord(Twig[J].XDot, Twig[J].YDot);
-    end;
-    for I := 0 to TwgForm.Twigs.AnyCount - 1 do
-    begin
-      PP := TwgForm.Twigs.AAt(I, B);
-      Selector.AddCoord(PP.XDot, PP.YDot);
-    end;
-    for I := 1 to TwgForm.Twigs.LotsCount - 1 do begin
-     Lot := TwgForm.Twigs.LAt(I);
-     Lot.SetMinMax(TwgForm.Twigs);
-    end;
-  end;
+  Lot: TLot;
 begin
   Old := TwgForm;
   NewMap := F <> nil;
@@ -888,6 +898,7 @@ begin
       MapPath := F.About.Path + F.About.MyName;
     end;
     TwgForm := F;
+    if NewMap then FMapSaveInPlace := SaveInPlace;
     Old.Free;
     TwgForm.About.Path := ExtractFilePath(MapPath);
     TwgForm.About.MyName := ExtractFileName(MapPath);
@@ -908,7 +919,11 @@ begin
       end;
     end;
     RecalcHatchArcs(TwgForm);
-    localSetGabarites;
+    RecalcSelectorBounds;
+    for I := 1 to TwgForm.Twigs.LotsCount - 1 do begin
+     Lot := TwgForm.Twigs.LAt(I);
+     Lot.SetMinMax(TwgForm.Twigs);
+    end;
     if SkPainter <> nil then
       LastCanvasScale := SkPainter.AbsoluteScale.X
     else
@@ -940,7 +955,7 @@ begin
     GlobalRender := False;
   //  if SkPainter <> nil then
    //   SkPainter.Redraw;
-    SkPainterDblClick(nil);
+    FitView(False);
     if NewMap then ShowMapFragment;
     btnPaintClick(nil);
   finally
@@ -1018,7 +1033,7 @@ procedure TMainFormSkia.btnLocalOpenClickSkia(Sender: TObject);
 begin
   localOpenForm := TlocalOpenForm.Create(Self);
   localOpenForm.BaseDir := UserMapsDir; // папка последнего сохранения карты
-  localOpenForm.FCallBack := OpenGmfFileSkia;
+  localOpenForm.FCallBack := OpenGmfFile;
   ShowDialog(localOpenForm); // модально: Windows - окно, Android - панель поверх формы
 end;
 
@@ -1425,7 +1440,7 @@ begin
  ExportSceneToPdf(MainPath + 'test.pdf')
 end;
 
-procedure TMainFormSkia.RenderSceneToBackbufferSkia;
+procedure TMainFormSkia.RenderSceneToBackbufferSkia(const BeforePrimitive: TProc<TObject>);
 var
   I, J, N, CL, TWC, Counter: LongInt;
   Tw: TTwig;
@@ -1569,6 +1584,7 @@ begin
                   begin
                     Inc(nCached);
                     SWDraw.Start;
+                    if Assigned(BeforePrimitive) then BeforePrimitive(Lot);
                     Lot.SkiaDraw(FDrawerSkia.SkCanvas);
                     SWDraw.Stop;
                   end
@@ -1590,6 +1606,7 @@ begin
                     finally
                       FDrawerSkia.EndPrimitive;
                     end;
+                    if Assigned(BeforePrimitive) then BeforePrimitive(Lot);
                     Lot.SkiaDraw(FDrawerSkia.SkCanvas);
                     SWRec.Stop;
                   end;
@@ -1636,6 +1653,7 @@ begin
                //If PPoint.BlockTextBitmaps <> nil then
                // if Self.Selector.SectVisible(PPoint.BlockTextBitmaps.Sect) then
                  PointTick:=TStopwatch.GetTimeStamp;
+                 if Assigned(BeforePrimitive) then BeforePrimitive(PPoint);
                  PPoint.SkiaDraw(FDrawerSkia.SkCanvas);
                  Inc(PointDrawTicks,TStopwatch.GetTimeStamp-PointTick);
                  // else
@@ -1676,6 +1694,7 @@ begin
                 SetPrimitiveBounds(PPoint);
                  Inc(PointSetBoundsTicks,TStopwatch.GetTimeStamp-PointTick);
                  PointTick:=TStopwatch.GetTimeStamp;
+                if Assigned(BeforePrimitive) then BeforePrimitive(PPoint);
                 PPoint.SkiaDraw(FDrawerSkia.SkCanvas);
                  Inc(PointDrawTicks,TStopwatch.GetTimeStamp-PointTick);
               end;
@@ -1834,6 +1853,20 @@ procedure TMainFormSkia.InvalidateOverlayAll;
 begin
   FOverlayStaticDirty := True;
   FOverlayLiveDirty := True;
+end;
+
+procedure TMainFormSkia.RefreshMapAfterHistory;
+begin
+ ResetInteractionState;
+ FUnderlayOnly := False;
+ FSceneImage := nil;
+ SceneDirty := True;
+ ClearOverlayAllCaches;
+{$IFDEF DEBUG}
+ FHistoryFramePending := True;
+{$ENDIF}
+ if SkPainter <> nil then SkPainter.Redraw;
+ RepaintLive;
 end;
 
 procedure TMainFormSkia.ClearOverlayAllCaches;
@@ -2013,20 +2046,56 @@ begin
  Selector.OnInvalidateOverlayStatic := DoInvalidateOverlayStatic;
 end;
 
-// FitView - вся карта в окне: только из кода (после открытия карты); двойное
-// нажатие на карте вид не меняет. Мышью - двойной щелчок средней кнопкой
-// (SkPainterMouseDown)
-procedure TMainFormSkia.SkPainterDblClick(Sender: TObject);
+procedure TMainFormSkia.RecalcSelectorBounds;
+var I: Integer;
+    B: Byte;
+    Twig: TTwig;
+    Point: TPointDot;
+    R: TogsRect;
 begin
-  if Selector = nil then
-    Exit;
-  InteractionActive := False;
-  PanActive := False;
-  LastZoomDistance := 0;
-  BaseScale := 0;
-  Selector.UpdateRects(True);
-  if SkPainter <> nil then
-    SkPainter.Redraw;
+ R := Selector.GlobalRect;
+ R.Clear;
+ if TwgForm <> nil then begin
+  for I := 1 to TwgForm.Twigs.TwigsCount - 1 do begin
+   Twig := TwgForm.Twigs.TAt(I);
+   if (Twig = nil) or (Twig.Closed = 254) then continue;
+   Twig.SetMinMax;
+   if Twig.Closed = 254 then continue;
+   Selector.AddCoord(Twig.XMin, Twig.YMin);
+   Selector.AddCoord(Twig.XMax, Twig.YMax);
+  end;
+  for I := 0 to TwgForm.Twigs.AnyCount - 1 do begin
+   Point := TwgForm.Twigs.AAt(I, B);
+   if (Point = nil) or Point.Closed then continue;
+   Selector.AddCoord(Point.XDot, Point.YDot);
+  end;
+ end;
+ if R.Iter = 0 then begin
+  Selector.AddCoord(0, 0);
+  Selector.AddCoord(10, 10);
+  exit;
+ end;
+ // Для одной точки или прямой габариты по каждой оси должны иметь ненулевой размер.
+ if R.XMin = R.XMax then begin
+  R.XMin := R.XMin - 1;
+  R.XMax := R.XMax + 1;
+ end;
+ if R.YMin = R.YMax then begin
+  R.YMin := R.YMin - 1;
+  R.YMax := R.YMax + 1;
+ end;
+end;
+
+procedure TMainFormSkia.FitView(RecalcBounds: Boolean);
+begin
+ if (Selector = nil) or FMapLoading then exit;
+ ResetInteractionState;
+ BaseScale := 0;
+ if RecalcBounds then RecalcSelectorBounds;
+ Selector.UpdateRects(True);
+ FUnderlayOnly := False;
+ ClearOverlayAllCaches;
+ if SkPainter <> nil then SkPainter.Redraw;
 end;
 
 procedure TMainFormSkia.SkPainterMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
@@ -2076,14 +2145,7 @@ begin
        (Abs(X - FLastMiddleDownPos.X) <= MiddleDblClickDist) and (Abs(Y - FLastMiddleDownPos.Y) <= MiddleDblClickDist) then
     begin
       FLastMiddleDownTick := 0;
-      InteractionActive := False;
-      PanActive := False;
-      LastZoomDistance := 0;
-      BaseScale := 0;
-      Selector.UpdateRects(True);
-      ClearOverlayAllCaches;
-      if SkPainter <> nil then
-        SkPainter.Redraw;
+      FitView;
       Exit;
     end;
 
@@ -2402,6 +2464,12 @@ begin
    try
     RenderSceneToBackbufferSkia;
     DrawSegmentPoints(C);
+{$IFDEF DEBUG}
+    if FHistoryFramePending then begin
+     FHistoryFramePending := False;
+     if (TwgForm <> nil) and (TwgForm.Undo <> nil) then TUndo(TwgForm.Undo).Trace('history.frame');
+    end;
+{$ENDIF}
    finally
     FDrawerSkia.EndFrame;
    end;

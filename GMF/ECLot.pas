@@ -105,9 +105,10 @@ Type
 
    TLot=Class(TTD)
     private
+     FStreamByte: Byte;
+     FHasStreamByte: Boolean;
      function GetGUIDStr: AnsiString;
      procedure SetGUIDStr(const Value: AnsiString);
-     function GetLine(Index: Integer): TLine;
     function GetUID: AnsiString;
     procedure SetUID(const Value: AnsiString);
     function GetUID1: AnsiString;
@@ -145,21 +146,16 @@ Type
    { По базе }
    {}
 //     Text       :TEFont;
-     DataFonts  :PCollection;
-     Fonts      :PCollection;
      Copy 	    :Byte;
      Copy1      :Byte;
    {}
      Inv        :Byte;
    {}
-     Lines      :PCollection;
-     DataPoints :PCollection;
      GUID:TGUID;
      Symbol:ShortInt;
    {}
      Properties:TProperties;
    { стандартные штриховки }
-     Hatches:THatches;
    // для принадлежности контуру
      LotMain:TLot;
      UID1:PAnsiChar;
@@ -230,17 +226,16 @@ Type
       Procedure  DelUdTwigs(Twf:TTwigsCollect;MinOtr:Double);
       Function   IntersectedWithTwig(TWF:TTwigsCollect;Twig:TTwig;var X,Y:Double):boolean;
       Function   IntersectedWithTwig2(TWF:TTwigsCollect;Twig:TTwig;var X,Y:Double):boolean;
-    { Захват ветки из Lines }
     { }
       Function AddLot(TWF:TTwigsCollect;L:TLot):Boolean;
       Procedure DeleteTwigsWith(Twf:TTwigsCollect);
     { 3d}
       Function is3DPolygon(TWF:TTwigsCollect):Boolean;
-      Function Make3dPoint(TWF:TTwigsCollect;P:TPointDot):Byte;
-      Function UseTriangles:boolean;
+      Function Make3dPoint(TWF: TTwigsCollect; P: TPointDot; Lines: PCollection = nil): Byte;
+      Function UseTriangles(Lines: PCollection = nil): Boolean;
     {Промер}
       Function  Perimeter(TWF:TTwigsCollect):Double;
-      Procedure ResetPromer(TWF:TTwigsCollect);
+      Procedure ResetPromer(TWF: TTwigsCollect; var Fonts: PCollection);
     { Функции класса }
       Function LotColor:LongInt;
       Function LotLineColor:LongInt;
@@ -265,8 +260,6 @@ Type
       Procedure ResetTaheoIndexesForAllTwigs(TWF:TTwigsCollect);
       Procedure SetActiveLine(TWF:TTwigsCollect;XR,YR:Double;var Line:TSect);
       Procedure UpdateWithTwigs(TWF:TTwigsCollect;Index:Integer;P: PCollection;SetTwig:Boolean);
-     { DataPoints }
-      Procedure InsertDataPoint(P:TPointDot);
      {}
       Function GetTwig(Twigs:TTwigsCollect;Index:Integer):TTwig;
       Function FindTwig(Twigs:TTwigsCollect;X,Y:Double;Var Dist:Double):TTwig;
@@ -300,7 +293,8 @@ Type
       Function GetLength(TWF:TTwigsCollect):Double;
       Function GetLinearPlo(Twigs:TTwigsCollect):Double;
      //
-      Procedure CreateHatch(TWF:TTwigsCollect;Hatch_:Integer=-1;Dup:boolean = True);
+      // Коллекцией штриховки владеет вызывающий код.
+      Procedure CreateHatch(TWF:TTwigsCollect;var Hatches:THatches;Hatch_:Integer=-1;Dup:boolean = True);
      //
       Property UIDStr:AnsiString read GetUID write SetUID;
       Property UID1Str:AnsiString read GetUID1 write SetUID1;
@@ -383,15 +377,10 @@ end;
      Copy1:=0;
      Copy:=0;
 //     Rang:=255;                                               
-     DataFonts:=PCollection.Create(1);
-     Fonts:=PCollection.Create(1);
-     Lines:=PCollection.Create(1);
-     DataPoints:=PCollection.Create(1);
      Xmax:=-10000000;YMax:=-10000000;
      XMin:=10000000;YMin:=10000000;
    { уникальный ID }
      UID:=nil;
-     Hatches:=THatches.Create(Selector);
      TexX:=1;TexY:=1;TexAngle:=0;
      TexScale:=1000;
      Alpha:=0;
@@ -445,19 +434,6 @@ end;
     Inv:=0;
     Copy1:=0;
     Copy:=0;
-   If AddAllCollections then
-   begin
-    DataFonts:=PCollection.Create(1);if Lot.DataFonts<>nil then For I:=0 to Lot.DataFonts.Count-1 do DataFonts.Insert(TEfont.CreateAsFont(Lot.DataFonts[I]));
-    Fonts:=PCollection.Create(1);if Lot.Fonts<>nil then For I:=0 to Lot.Fonts.Count-1 do Fonts.Insert(TEfont.CreateAsFont(Lot.Fonts[I]));
-    Lines:=PCollection.Create(1);if Lot.Lines<>nil then For I:=0 to Lot.Lines.Count-1 do Lines.Insert(TTwigClass(TTwig(Lot.Lines[I]).ClassType).CreateAsTwig(Lot.Lines[I],True));
-    DataPoints:=PCollection.Create(1);if Lot.DataPoints<>nil then For I:=0 to Lot.DataPoints.Count-1 do DataPoints.Insert(TPointClass(TPointDot(Lot.DataPoints[I]).ClassType).CreateAsPointDot_(Lot.DataPoints[I],True));
-   end else
-   begin
-    DataFonts:=PCollection.Create(1);
-    Fonts:=PCollection.Create(1);
-    Lines:=PCollection.Create(1);
-    DataPoints:=PCollection.Create(1);
-   end;
      Xmax:=-10000000;YMax:=-10000000;
      XMin:=10000000;YMin:=10000000;
    { уникальный ID }
@@ -467,11 +443,17 @@ end;
      Symbol:=Lot.Symbol;
    //
     If Lot.Properties<>nil then Properties:=TProperties.CreateAs(Lot.Properties) else Properties:=nil;
-    If AddAllCollections then Hatches:=THatches.CreateAs(Lot.Hatches) else Hatches:=THatches.Create(Selector);
     If AddAllCollections then Texture:=Lot.Texture;
     TexX:=Lot.TexX;TexY:=Lot.TexY;TexAngle:=Lot.TexAngle;TexScale:=Lot.TexScale;
     Alpha:=Lot.Alpha;
  end;
+
+procedure DiscardLegacyLotObject(Stream: TBufStream);
+var LegacyObject: TTwgObject;
+begin
+ LegacyObject := Stream.Get;
+ LegacyObject.Free;
+end;
 
   procedure TLot.LoadNew(Stream: TBufStream);
  var TI:ShortInt;B:Byte;Plo48:Real48;
@@ -491,7 +473,7 @@ end;
     end else What:=Lot_Sbor;
     Coord:=PCollection(Stream.Get);
     UZnaks:=PCollection(Stream.Get);
-    DataFonts:=PCollection(Stream.Get);
+    DiscardLegacyLotObject(Stream);
    // If gCountLots=3539 then
 //   WriteIn([2]);
      Stream.Read(ClassCode,SizeOf(ClassCode));
@@ -506,49 +488,54 @@ end;
      Stream.Read(Copy1,SizeOf(Copy1));
      Stream.Read(BaseIns,SizeOf(BaseIns));
 //   WriteIn([3]);
-{    Try
-     if TypeLot=31 then  begin
-      Stream.Position:=Stream.Position+2;
-      Fonts:=PCollection(Stream.Get);
-     end else}
-//     Writeln(DataFonts.Count,' ',UZnaks.Count);
-     Fonts:=PCollection(Stream.Get);
-//  Writeln(22,' ',Fonts=nil);
-{    except on E:Exception do begin
-//     Writeln(ClassCode:8:2,' ',Closed,' ',Plo:8:3,' ',ClearPlo:8:3,' ',Ins,' ',TypeLot,' ',NLot);
-//     ShowMessage(E.Message);
-    end;end;}
-     Lines:=PCollection(Stream.Get);
-//  Writeln(3, LINES=NIL);
+     DiscardLegacyLotObject(Stream); // Fonts
+     DiscardLegacyLotObject(Stream);
    { уникальный ID }
 //   WriteIn([4]);
      UID:=Stream.StrRead;
 //     WriteIn([5,UID = nil]);
      if Version>29 then begin
-      DataPoints:=PCollection(Stream.Get);
+      DiscardLegacyLotObject(Stream);
        If Version>39 then begin
         Properties:=TProperties(Stream.Get);
 //        WriteIn(['Properties=nil', Properties = nil]);
          If Version>49 then
-          Hatches:=THatches(Stream.Get) else Hatches:=THatches.Create(Selector);
+          DiscardLegacyLotObject(Stream);
         If Version>53 then Stream.Read(GUID,SizeOf(TGUID));
 //        WriteIn(['GUID=',GUIDStr]);
            //If Version>53 then Stream.Read(TexScale,SizeOf(TexScale)) else TexScale:=500;
        end else Properties:=nil;
-     end else DataPoints:=PCollection.Create(1);
+     end;
+ {  if not Stream.LegacyMapPayload and (Version >= LotStreamByteVersion) then begin
+    if Stream.Read(FStreamByte, SizeOf(FStreamByte)) <> SizeOf(FStreamByte) then
+     raise EStreamError.Create('В записи контура отсутствует служебный байт');
+    FHasStreamByte := True;
+   end; }
 //  Writeln(4);
    TexX:=1;TexY:=1;TexAngle:=0;TexScale:=500;Alpha:=0;
 //   WriteIn([6]);
   end;
 
+procedure StoreEmptyLotHatches(Stream: TBufStream);
+var
+ Hatches: THatches;
+begin
+ Hatches := THatches.Create(Stream.Selector);
+ try
+  Stream.Put(Hatches);
+ finally
+  Hatches.Free;
+ end;
+end;
+
   procedure TLot.Store(Stream: TBufStream);
-  var B:Byte;Plo48:Real48;
+  var Plo48: Real48;
   begin
    Stream.Write(What,SizeOf(What));
    Stream.Write(TaheoIndex,SizeOf(TaheoIndex));
    Stream.Put(Coord);
    Stream.Put(UZnaks);
-   Stream.Put(DataFonts);
+   Stream.PutEmptyCollection; // DataFonts
    Stream.Write(ClassCode,SizeOf(ClassCode));
    Stream.Write(Closed,SizeOf(Closed));
    Plo48:=Plo;
@@ -562,25 +549,31 @@ end;
    Stream.Write(Copy,SizeOf(Copy));
    Stream.Write(Copy1,SizeOf(Copy1));
    Stream.Write(BaseIns,SizeOf(BaseIns));
-   Stream.Put(Fonts);
-   Stream.Put(Lines);
+   Stream.PutEmptyCollection; // Fonts
+   Stream.PutEmptyCollection; // Lines
  { уникальный ID }
    Stream.StrWrite(UID);
-   Stream.Put(DataPoints);
+   Stream.PutEmptyCollection; // DataPoints
    Stream.Put(Properties);
 //   If not GlobalOldVersion then
     If VerConst>49 then begin
-     Stream.Put(Hatches);
+     StoreEmptyLotHatches(Stream);
      Stream.Write(GUID,SizeOf(GUID));
     // Stream.Write(TexScale,SizeOf(TexScale));
     end;
+   // Повторная запись контура сохраняет значение для побайтовой проверки.
+ {  if not FHasStreamByte then begin
+    FStreamByte := Byte(Random(256));
+    FHasStreamByte := True;
+   end;
+   Stream.Write(FStreamByte, SizeOf(FStreamByte));}
   end;
 
 
   constructor TLot.Load(Stream: TBufStream);
    var X1,Y1,X2,Y2:SmallInt;
        N:Byte;L,I,J:LongInt;
-       Tw:TTwig;Tx,Tx2:TEFont;
+       Tw:TTwig;
        CC:Extended;
      {Старые}
        Color      :TRgbRec;
@@ -595,21 +588,6 @@ end;
        NumText:TEFont;
        Plo48:Real48;
      {}
-  Procedure Del(DF:PCollection);
-   var I,J:Integer;
-   begin
-    If DF<>nil then
-     begin
-      For I:=DF.Count-1 downTo 0 do begin
-       Tx:=DF[I];
-        For J:=I-1 downTo 0 do begin
-         Tx2:=DF[J];
-         If StrPas(Tx2.Named)=StrPas(Tx.Named) then
-           begin DF.AtFree(I);Inc(BigDel);break;end;
-        end;
-      end;
-    end;
-   end;
    begin
 //    LoadNew(Stream);Exit;
     Selector:=Stream.Selector;
@@ -617,16 +595,8 @@ end;
     begin // старая загрузка
      Coord :=PCollection(Stream.Get);
      UZnaks:=PCollection(Stream.Get);
-    if Version<12 then
-     begin
-      Tx  :=TEFont(Stream.Get);
-      DataFonts:=PCollection.Create(1);
-     if Tx<>nil then
-      DataFonts.Insert(Tx);
-     end else
-     begin
-      DataFonts:=PCollection(Stream.Get);
-     end;
+     // Versions before 12 stored a single font in this slot.
+     DiscardLegacyLotObject(Stream);
      Stream.Read(Color,SizeOf(Color));
      Stream.Read(CC,SizeOf(Extended));
      ClassCode:=CC;
@@ -674,16 +644,10 @@ end;
               If Version>6 then
                 begin
                  Stream.Read(BaseIns,SizeOf(BaseIns));
-               //  Lines:=PCollection.Create(1);
                 If Version>8 then
                  begin
-                  Fonts:=PCollection(Stream.Get);
-                 // Lines:=PCollection.Create(1);
-                  Lines:=PCollection(Stream.Get);
-                 end else
-                 begin
-                  Lines:=PCollection.Create(1);
-                  Fonts:=PCollection.Create(1);
+                  DiscardLegacyLotObject(Stream);
+                  DiscardLegacyLotObject(Stream);
                  end;
                 end;
 		end else
@@ -694,14 +658,12 @@ end;
 {     XC:=0;YC:=0;}
     Rang:=255;
   end;
-//   Del(DataFonts);
-//   Del(Fonts);
-//   Fonts:=nil;
  end;
 
 
     destructor TLot.Destroy;
    begin
+    FreeAndNil(FDrawerObject);
     If Coord<>nil then
        Coord.Free;
     If UZnaks<>nil then
@@ -710,15 +672,7 @@ end;
        Text.Free;}
 {	 If NumText<>nil then
        Dispose(NumText,Done);}
-    If Fonts<>nil then
-     Fonts.Free;
-    If Lines<>nil then
-     Lines.Free;
-    If DataFonts<>nil then
-     DataFonts.Free;
     If Properties<>nil then Properties.Free;
-    DataPoints.Free;
-    Hatches.Free;
   end;
 
 {------------}
@@ -1517,23 +1471,6 @@ function TLot.SetClearSqwear(Index: Integer; TWF: TTwigsCollect;
 		 B:Byte;
 		 PD:TDot;
 		 F:Boolean;
-  Procedure SetFontsIns;
-   var I:Integer;
-   begin
-  try
-    if Fonts<>nil then
-    For I:=0 to Fonts.Count-1 do
-      TEFont(Fonts[I]).Ins:=NLot;
-   except
-   end;
-  try
-    if DataFonts<>nil then
-    For I:=0 to DataFonts.Count-1 do
-      TEFont(DataFonts[I]).Ins:=NLot;
-   except
-    DataFonts:=PCollection.Create(1);
-   end;
-   end;
 begin
 {     If UZnak=-1 then exit;}
 if TypeLot=254 then exit;
@@ -1543,7 +1480,6 @@ If Closed=0 then exit;
      If Index=0 then
        begin
          ClearPlo:=Plo;
-          SetFontsIns;
          exit;
        end;
 	  ClearPlo:=Plo;
@@ -1589,7 +1525,6 @@ If Closed=0 then exit;
 							       If PointsIns then Points.Free;
 								PD.Free;
 							       If PointsIns then LOt.Points.Free;
-                SetFontsIns;
 							 exit;
 							end;
 					end
@@ -1602,7 +1537,6 @@ If Closed=0 then exit;
 	 end;
 	 end;
     If PointsIns then Points.Free;
-   SetFontsIns;
   end;
 
 
@@ -1669,11 +1603,6 @@ function TLot.PointIn(Twf: TTwigsCollect; X, Y: Double; Param: Integer): Boolean
      InsClipDotsParall(Twf);
       PointIn:=Point_Inside_Polygon(X,Y,{XMax,YMax,XMin,YMin,}Points)>Param;
      Points.Free;
-    If Result and (Hatches.Holes.Count>0) then begin
-     For I:=0 to Hatches.Holes.Count-1 do If Point_Inside_Polygon(X,Y,{XMax,YMax,XMin,YMin,}Hatches.Holes[I])>Param then begin
-      Result:=False;exit;
-     end;
-    end;
    end;
 
 function TLot.PointLotIn(Twf: TTwigsCollect; Lot: TLot): Boolean;
@@ -2141,30 +2070,6 @@ function TLot.AddLot(TWF: TTwigsCollect; L: TLot): Boolean;
       TTwig(Twf.TAt(TLong(L.Coord[I]).Num)).SetMinMax;
      end;
    L.Coord.DeleteAll;
-   { добавляем подписи }
-   If L.DataFonts<>nil then
-   begin
-    if DataFonts=nil then DataFonts:=PCollection.Create(1);
-    For I:=0 to L.DataFonts.Count-1 do
-     DataFonts.Insert(L.DataFonts[I]);
-    L.DataFonts.DeleteAll;
-   end;
-   If L.Fonts<>nil then
-   begin
-    if Fonts=nil then Fonts:=PCollection.Create(1);
-     For I:=0 to L.Fonts.Count-1 do
-      Fonts.Insert(L.Fonts[I]);
-     L.Fonts.DeleteAll;
-   end;
-  { добавляем линии }
-   If L.Lines<>nil then
-   begin
-    if Lines=nil then Lines:=PCollection.Create(1);
-     For I:=0 to L.Lines.Count-1 do
-      Lines.Insert(L.Lines[I]);
-     L.Lines.DeleteAll;
-   end;
-  { знаки не добавляем }
    SetMinMax(TWF);
     Result:=True;
    SetFromTwig(TWF);
@@ -2244,7 +2149,7 @@ function TLot.is3DPolygon(TWF: TTwigsCollect): Boolean;
    end;
  end;
 
-function TLot.Make3dPoint(TWF: TTwigsCollect; P: TPointDot): Byte;
+function TLot.Make3dPoint(TWF: TTwigsCollect; P: TPointDot; Lines: PCollection): Byte;
  var PD:TDot;I,J,TC,LC:Integer;Twig:TTwig;
  begin
   TC:=0;LC:=0;Result:=0;
@@ -2257,6 +2162,7 @@ function TLot.Make3dPoint(TWF: TTwigsCollect; P: TPointDot): Byte;
          if Selector.EqualPoints(PD,P) then begin PD.Z:=P.Z;Inc(TC);Result:=1;end;
         end;
      end;
+    if Lines = nil then exit;
     For I:=0 to Lines.Count-1 do begin
       Twig:=Lines[I];If Twig is TTwigTriangle then
        For J:=0 to Twig.Coord.Count-1 do begin
@@ -2285,7 +2191,7 @@ function TLot.Perimeter(TWF: TTwigsCollect): Double;
   Points.Free;
  end;
 
-procedure TLot.ResetPromer(TWF: TTwigsCollect);
+procedure TLot.ResetPromer(TWF: TTwigsCollect; var Fonts: PCollection);
  var I:Integer;D,D1,D2:TDot;XC,YC,R1,RPlus,Ugol,Beta,U1,U2:Double;S:AnsiString;F:TEFont;C:Byte;
      FlagBeta:Boolean;Clock:Boolean;
   Procedure MoveFont(F:TEFont;Disst,Ugol:Double); // возвращает угол
@@ -2460,18 +2366,12 @@ function TLot.csLineZnak: Integer;
   *)
   end;
 
- function TLot.CsKoef: Double;
- var prop:AnsiString;
-  begin
-   Result:=ClassHandle.ZnakKoef;
-   If Properties = nil then exit else Result:=Properties.GetFloatValueDef('Масштаб',ClassHandle.ZnakKoef)
-  {
-   prop:=GetProperty('Масштаб');
-   If prop<>byLayer then begin
-    try Result:=GStrToFloat(prop); except end;
-   end;
-  }                                                  
-  end;
+function TLot.CsKoef: Double;
+begin
+ Result := 1;
+ if ClassHandle <> nil then Result := ClassHandle.ZnakKoef;
+ if Properties <> nil then Result := Properties.GetFloatValueDef('Масштаб', Result);
+end;
 
 function TLot.CsGlass: Boolean;
 begin
@@ -2601,7 +2501,9 @@ begin
  For I:=0 to Coord.Count-1 do
   If Found(TLong(Coord[I]).Num) then begin
    If SetTwig then SetFromTwig(TWF);
-   SetMinMax(TWF);SetSqwear(TWF);ReSetPromer(TWF);Exit;
+   SetMinMax(TWF);
+   SetSqwear(TWF);
+   exit;
   end;
 end;
 
@@ -2659,11 +2561,6 @@ begin
   Tw:=TWF.TAt(TLong(Coord[I]).Num);
   if Tw.InterWith2(Twig,X,Y,0)>0 then begin Result:=True;break;end;
  end;
-end;
-
-procedure TLot.InsertDataPoint(P: TPointDot);
-begin
- DataPoints.Insert(P);
 end;
 
 function TLot.GetTwig(Twigs: TTwigsCollect; Index: Integer): TTwig;
@@ -2766,7 +2663,7 @@ begin
   IndexedCoord;
   //
   UZnaks:=PCollection(Stream.Get);
-  DataFonts:=PCollection(Stream.Get);
+  DiscardLegacyLotObject(Stream);
   Stream.Read(ClassCode,SizeOf(ClassCode));
   Stream.Read(Closed,SizeOf(Closed));
   Stream.Read(Plo,SizeOf(Plo));
@@ -2778,11 +2675,11 @@ begin
   Stream.Read(Copy,SizeOf(Copy));
   Stream.Read(Copy1,SizeOf(Copy1));
   Stream.Read(BaseIns,SizeOf(BaseIns));
-  Fonts:=PCollection(Stream.Get);
-  Lines:=PCollection(Stream.Get);
+  DiscardLegacyLotObject(Stream);
+  DiscardLegacyLotObject(Stream);
   { уникальный ID }
   UID:=Stream.StrRead;
-  DataPoints:=PCollection(Stream.Get);
+  DiscardLegacyLotObject(Stream);
 end;
 
 procedure TLot.StoreDB(Twigs:TTwigsCollect;Stream: TBufStream);
@@ -2798,7 +2695,7 @@ begin
    Stream.Put(GetTwig(Twigs,I));
   end;
   Stream.Put(UZnaks);
-  Stream.Put(DataFonts);
+  Stream.PutEmptyCollection; // DataFonts
   Stream.Write(ClassCode,SizeOf(ClassCode));
   Stream.Write(Closed,SizeOf(Closed));
   Stream.Write(Plo,SizeOf(Plo));
@@ -2810,10 +2707,10 @@ begin
   Stream.Write(Copy,SizeOf(Copy));
   Stream.Write(Copy1,SizeOf(Copy1));
   Stream.Write(BaseIns,SizeOf(BaseIns));
-  Stream.Put(Fonts);
-  Stream.Put(Lines);
+  Stream.PutEmptyCollection; // Fonts
+  Stream.PutEmptyCollection; // Lines
   Stream.StrWrite(UID);
-  Stream.Put(DataPoints);
+  Stream.PutEmptyCollection; // DataPoints
 end;
 
 //=============================================================================
@@ -3030,11 +2927,12 @@ begin
 end;
 
 
-function TLot.UseTriangles: boolean;
+function TLot.UseTriangles(Lines: PCollection): Boolean;
 var I:Integer;
 begin
  Result:=True;
- For I:=0 to Lines.Count-1 do If TObject(Lines[I]) is TTwigTriangle then exit;
+ if Lines <> nil then
+  For I:=0 to Lines.Count-1 do If TObject(Lines[I]) is TTwigTriangle then exit;
  Result:=False;
 end;
 
@@ -3067,9 +2965,6 @@ begin
  For I:=0 to UZnaks.Count-1 do begin
   Col.Insert(UZnaks[I]);
  end;
- For I:=0 to Hatches.Count-1 do begin
-  Col.Insert(Hatches[I].D);Col.Insert(Hatches[I].D1);
- end;
 end;
 
 procedure TLot.Move(Dx, Dy: Double);
@@ -3080,7 +2975,6 @@ begin
   PD.XDot:=PD.XDot+Dx;PD.YDot:=PD.YDot+Dy;
  end;
  XMax:=XMax+Dx;YMax:=YMax+Dy;XMin:=XMin+Dx;YMin:=YMin+Dy;
- Hatches.Move(Dx,Dy);
 end;
 
 procedure TLot.CreateLotsView(TWF: TTwigsCollect);
@@ -3300,7 +3194,7 @@ begin
 end;
 
 
-procedure TLot.CreateHatch(TWF: TTwigsCollect;Hatch_:Integer = -1;Dup: boolean = True);
+procedure TLot.CreateHatch(TWF: TTwigsCollect; var Hatches: THatches; Hatch_: Integer; Dup: Boolean);
 var I,J,Count:Integer;Dist:Double;W,H:Double;
     xb, yb:Double;
     SortDist:TSortDist;
@@ -3468,7 +3362,8 @@ begin
  XMinR:=Trunc(XMin/Dist)*Dist;
  YMinR:=Trunc(YMin/Dist)*Dist;
  W:=(XMax-XMin);H:=(YMax-YMin)*2;
- Hatches.Free;Hatches:=THatches.Create(Selector);
+ FreeAndNil(Hatches);
+ Hatches := THatches.Create(Selector);
  If Hatch_=-1 then Hatch_:=csHatch;
 // ищем дырки в контурах
  Holes:=PCollection.Create(1);
@@ -3505,11 +3400,6 @@ begin
  end;
  Holes.DeleteAll;Holes.Free;
 // WRiteln('endLot====================');
-end;
-
-function TLot.GetLine(Index: Integer): TLine;
-begin
- Result:=Hatches[Index];
 end;
 
 function THatches.GetHole(Index: Integer): PCollection;

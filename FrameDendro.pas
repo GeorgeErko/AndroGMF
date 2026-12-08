@@ -193,7 +193,7 @@ end;
 
 { TFrameDendro }
 
-// линия ошибки от точки (X, Y) к углу карты (XXMax, YYMin) в системном слое
+// линия ошибки от правого верхнего угла карты к точке (X, Y) в системном слое
 procedure TFrameDendro.DrawError(const LayerName: String; Color: Integer; const ErrProp: String; X, Y: Double);
 var Tw: TTwig;
     LotX: TLot;
@@ -202,14 +202,15 @@ begin
  with FTwgForm do begin
   Layer := LayerTable.AddExistSysLayer(AnsiString(LayerName));
   LotX := TLot.Create(Layer.ID, Layer, 1);
+  LotX.Selector := Selector;
   LotX.TypeLot := 1;
   LotX.SetProperty('$Type', 'Surface');
   LotX.SetProperty('Толщина', '0.4');
   LotX.SetProperty('Цвет', AnsiString(IntToStr(Color)));
   Tw := TTwig.Create(Selector, 0);
   Twigs.Insert(Twg_Twig, Tw);
+  Tw.Insert(TDot.Create(Selector.GlobalRect.XMax, Selector.GlobalRect.YMin, 0));
   Tw.Insert(TDot.Create(X, Y, 0));
-  Tw.Insert(TDot.Create(XXMax, YYMin, 0));
   Tw.SetMinMax;
   LotX.Insert(Twigs.TwigsCount - 1);
   LotX.SetProperty(AnsiString(ErrProp), AnsiString(FError));
@@ -429,84 +430,92 @@ var I, N, CountLawn, Count: Integer;
     P: TPointDot;
     B: Byte;
     Lot: TLot;
-function InLawn: Boolean;
-var I: Integer;
-    L: TLot;
-begin
- Result := False;
- with FTwgForm do
-  for I := Twigs.LotsCount - 1 downto 0 do begin
-   L := Twigs.LAtIndex(I);
-   if (Pos('Газоны', String(L.GetProperty(OGHType))) = 1) and L.PointIn(Twigs, P.XDot, P.YDot) then begin
-    Result := True;
-    exit;
-   end;
-  end;
-end;
-function LawnNumbers: Integer;
-var I: Integer;
-    PD: TPointDot;
-    B: Byte;
-begin
- Result := 0;
- with FTwgForm do
-  for I := 0 to Twigs.AnyCount - 1 do begin
-   PD := Twigs.AAt(I, B);
-   if B <> TWG_Point then continue;
-   if (PD.GetZnak = 201) and (PD.Symbol <> 10) and Lot.PointIn(Twigs, PD.XDot, PD.YDot) then begin
-    Inc(Result);
-    PD.Symbol := 10;
-   end;
-  end;
-end;
-procedure DrawLot(Color: Integer; const Err: String);
-var D: TPointDot;
-begin
- D := TPointDot.Create(0, 0, 0);
- try
-  Lot.InsClipDotsParall(FTwgForm.Twigs);
-  Lot.GetPointIn(D, FTwgForm.Twigs);
-  Lot.Points.Free;
-  Lot.Points := nil;
-  FError := Err;
-  DrawError('TreeWithoutLawn', Color, '*Error', D.XDot, D.YDot);
- finally
-  D.Free;
+    Lawns: TList<TLot>;
+    LawnNumbersUsed: TDictionary<TPointDot, Byte>;
+ //
+ function InLawn: Boolean;
+ var L: TLot;
+ begin
+  Result := False;
+  for L in Lawns do
+   if L.PointIn(FTwgForm.Twigs, P.XDot, P.YDot) then exit(True);
  end;
-end;
+ //
+ function LawnNumbers: Integer;
+ var I: Integer;
+     PD: TPointDot;
+     B: Byte;
+ begin
+  Result := 0;
+  with FTwgForm do
+   for I := 0 to Twigs.AnyCount - 1 do begin
+    PD := Twigs.AAt(I, B);
+    if (B <> TWG_Point) or (PD = nil) then continue;
+    if (PD.GetZnak = 201) and not LawnNumbersUsed.ContainsKey(PD) and Lot.PointIn(Twigs, PD.XDot, PD.YDot) then begin
+     Inc(Result);
+     LawnNumbersUsed.Add(PD, 0);
+    end;
+   end;
+ end;
+ //
+ procedure DrawLot(Color: Integer; const Err: String);
+ var D: TDot;
+ begin
+  D := TDot.Create(0, 0, 0);
+  try
+   try
+    Lot.InsClipDotsParall(FTwgForm.Twigs);
+    if Lot.Points.Count < 3 then exit;
+    if not Lot.GetPointIn(D, FTwgForm.Twigs) then exit;
+   finally
+    FreeAndNil(Lot.Points);
+   end;
+   FError := Err;
+   DrawError('TreeWithoutLawn', Color, '*Error', D.XDot, D.YDot);
+  finally
+   D.Free;
+  end;
+ end;
+//
 begin
  if FTwgForm = nil then exit;
  Count := 0;
- with FTwgForm do begin
-  for I := 0 to Twigs.AnyCount - 1 do begin
-   P := Twigs.AAt(I, B);
-   if B <> TWG_Point then continue;
-   N := P.GetZnak;
-   if not (N in [40, 97, 34, 95, 98, 99, 103]) then continue;
-   if not InLawn then begin
-    FError := 'Растение не лежит на газоне';
+ Lawns := TList<TLot>.Create;
+ LawnNumbersUsed := TDictionary<TPointDot, Byte>.Create;
+ try
+  with FTwgForm do begin
+   for I := Twigs.IndexCount - 1 downto 0 do begin
+    Lot := Twigs.LAtIndex(I);
+    if (Lot = nil) or (Lot.TypeLot <> 2) or (Lot.Coord.Count = 0) then continue;
+    if Pos('Газоны', String(Lot.GetProperty(OGHType))) = 1 then Lawns.Add(Lot);
+   end;
+   for I := 0 to Twigs.AnyCount - 1 do begin
+    P := Twigs.AAt(I, B);
+    if (B <> TWG_Point) or (P = nil) then continue;
+    N := P.GetZnak;
+    if not (N in [40, 97, 34, 95, 98, 99, 103, 201]) then continue;
+    if InLawn then continue;
+    if N = 201 then FError := 'Номер газона не лежит на газоне'
+    else FError := 'Растение не лежит на газоне';
     DrawError('TreeWithoutLawn', clrRed, '*Error', P.XDot, P.YDot);
     Inc(Count);
    end;
-  end;
-  for I := Twigs.LotsCount - 1 downto 0 do begin
-   Lot := Twigs.LAtIndex(I);
-   if Pos('Газоны', String(Lot.GetProperty(OGHType))) <> 1 then continue;
-   CountLawn := LawnNumbers;
-   if CountLawn = 0 then begin
-    DrawLot(clrBlue, 'На газоне не найден идентификатор');
-    Inc(Count);
-   end else
-   if CountLawn > 1 then begin
-    DrawLot(clrGreen, 'Газон пронумерован более одного раза');
-    Inc(Count);
+   for Lot in Lawns do begin
+    CountLawn := LawnNumbers;
+    if CountLawn = 0 then begin
+     DrawLot(clrBlue, 'На газоне не найден идентификатор');
+     Inc(Count);
+    end else
+    if CountLawn > 1 then begin
+     DrawLot(clrGreen, 'Газон пронумерован более одного раза');
+     Inc(Count);
+    end;
    end;
+   ClassBuildII;
   end;
-  for I := 0 to Twigs.AnyCount - 1 do begin
-   P := Twigs.AAt(I, B);
-   if B = TWG_Point then P.Symbol := -1;
-  end;
-  ClassBuildII;
+ finally
+  LawnNumbersUsed.Free;
+  Lawns.Free;
  end;
  if Count = 0 then MessageInform('Не найдено') else MessageInform(AnsiString('Найдено ' + IntToStr(Count)));
 end;

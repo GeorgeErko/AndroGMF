@@ -2,6 +2,21 @@ object PropEditorFrame: TPropEditorFrame
   Size.Width = 316.000000000000000000
   Size.Height = 472.000000000000000000
   Size.PlatformDefault = False
+  object PanelSelectionCount: TPanel
+    Align = Top
+    HitTest = False
+    Size.Width = 316.000000000000000000
+    Size.Height = 24.000000000000000000
+    Size.PlatformDefault = False
+    Visible = False
+    object LabelSelectionCount: TLabel
+      Align = Client
+      Margins.Left = 8.000000000000000000
+      Size.Width = 308.000000000000000000
+      Size.Height = 24.000000000000000000
+      Size.PlatformDefault = False
+    end
+  end
   object PanelButtons: TLayout
     Align = Bottom
     Position.Y = 446.000000000000000000

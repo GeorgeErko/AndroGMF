@@ -964,6 +964,8 @@ end;
 
 function TDWG_Text.TextAlign: Byte;
 begin
+ Result := 0;
+ if FTextAlignX >= 0.75 then Result := 8 else if FTextAlignX >= 0.25 then Result := 4;
  If (fTextAlignX = 0) and (fTextAlignY = 0) then Result:= 1 else
  If (fTextAlignX = 0) and (fTextAlignY = 0.5) then Result:= 2 else
  If (fTextAlignX = 0) and (fTextAlignY = 1) then Result:= 3 else

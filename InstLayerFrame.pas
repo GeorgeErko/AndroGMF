@@ -6,11 +6,14 @@ uses
   System.SysUtils, System.Types, System.UITypes, System.Classes, System.Variants,
   System.Generics.Collections,
   FMX.Types, FMX.Graphics, FMX.Controls, FMX.Forms, FMX.Dialogs, FMX.StdCtrls,
-  FMX.Layouts, FMX.Objects, FMX.TreeView, FMX.TextLayout,
+  FMX.Layouts, FMX.Objects, FMX.TreeView, FMX.TextLayout, {$IFDEF MSWINDOWS}FMX.Menus{$ELSE}FMX.ListBox{$ENDIF},
   newLayersTable, newResource, FMX.Controls.Presentation,
   MainFrmSkia, newProcs, System.ImageList, FMX.ImgList, AppForms, WPTForm2;
 
 type
+  TLayerSelectKind = (lskAll, lskAreas, lskLines, lskPoints, lskTexts);
+  TLayerSelectEvent = procedure(Sender: TObject; Layer: TResource; IncludeChildren: Boolean; Kind: TLayerSelectKind) of object;
+
   TLayerFrame = class(TFrame)
     HeaderLay: TLayout;
     HeaderBg: TRectangle;
@@ -24,6 +27,8 @@ type
     btnInvert: TButton;
     btnCancel: TButton;
     btnOk: TButton;
+    btnAbrisTemplate: TButton;
+    btnAdd: TButton;
     ImageList1: TImageList;
     Layout1: TLayout;
     SizeGrip1: TSizeGrip;
@@ -35,7 +40,17 @@ type
     procedure btnInvertClick(Sender: TObject);
     procedure btnOkClick(Sender: TObject);
     procedure btnCancelClick(Sender: TObject);
+    procedure btnAbrisTemplateClick(Sender: TObject);
+    procedure btnAddClick(Sender: TObject);
   private
+{$IFDEF MSWINDOWS}
+    FSelectMenu: TPopupMenu;
+    FSelectMenuOpen: Boolean;
+{$ELSE}
+    FSelectShade: TRectangle;
+    FSelectPanel: TRectangle;
+    FSelectList: TListBox;
+{$ENDIF}
     FLayerTable: TLayerTable;
     FTwgForm: TForm2;
     FUpdating: Boolean;
@@ -47,12 +62,15 @@ type
    // popup открыт и еще не вернулся во фрейм (OnClosePopup не пришел)
     FPopupShown: Boolean;
     FPopupClosedTick: UInt64;
-   // Android: действия в списке - по двойному нажатию (одиночное бывает
-   // концом прокрутки); пункт и время первого нажатия, точка нажатия
+{$IFDEF ANDROID}
+   // Двойное касание строки и захват одиночного касания флажка
     FTapItem: TTreeViewItem;
     FTapTick: UInt64;
     FDownPos: TPointF;
     FDownValid: Boolean;
+    FCheckItem: TTreeViewItem;
+    FSavedTouchTracking: TTouchTracking;
+{$ENDIF}
    // Android: окно списка ставится FMX со сдвигом по Y; поправка измеряется
    // после открытия (CorrectPopupY) и применяется при следующих открытиях
     FPopupYCorr: Single;
@@ -67,9 +85,16 @@ type
     FListBack: TRectangle;
     FListPanel: TRectangle;
     procedure OpenList;
+    procedure ShowSelectMenu(Layer: TResource; AnchorControl: TControl; const Anchor: TPointF);
+    procedure HeaderBgMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+    procedure HideSelectMenu(Sender: TObject);
+{$IFNDEF MSWINDOWS}
+    procedure SelectShadeMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+    procedure SelectListItemClick(const Sender: TCustomListBox; const Item: TListBoxItem);
+{$ENDIF}
+    procedure SelectMenuItemClick(Sender: TObject);
     procedure CloseList;
     procedure TraceList(const Step: String);
-    function ListOpen: Boolean;
     procedure PlaceListPanel;
     function ListHeight: Single;
     procedure ListBackMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
@@ -79,7 +104,11 @@ type
    // окно TPopup средствами системы) - запомнить
     procedure PopupLayersResize(Sender: TObject);
     procedure CorrectPopupY;
+{$IFDEF ANDROID}
     procedure TreeLayersMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+    procedure ReleaseLayerCheckTouch;
+{$ENDIF}
+    function IsLayerCheckHit(Item: TTreeViewItem; X, Y: Single): Boolean;
 
     function ChkLayerCtrl: TCheckBox;
     function RectColorCtrl: TRectangle;
@@ -138,11 +167,13 @@ type
    // слой выбран в списке слоев (щелчком по слою или кнопкой OK, в т.ч. группа):
    // форма переносит в него выделенные объекты; при активации программно не вызывается
     OnLayerSelected: TNotifyEvent;
+    OnSelectObjects: TLayerSelectEvent;
    // сменился активный слой (любым способом, в т.ч. программно): быстрые слои
     OnActiveLayerChanged: TNotifyEvent;
    // перед ClassBuildII после изменения видимости: форма снимает выделение
    OnBeforeVisibilityClassBuild: TNotifyEvent;
     procedure SelectLayer(Layer: TResource);
+    function ListOpen: Boolean;
     function IsGroupLayer(Layer: TResource): Boolean;
     property LayerTable: TLayerTable read FLayerTable write SetLayerTable;
     property TwgForm: TForm2 read FTwgForm write FTwgForm;
@@ -160,7 +191,9 @@ var LayerFrame: TLayerFrame;
 // ОПЫТ: True - при открытии списка активный слой в нем не выделяется
     SkipSelectOnOpen: Boolean = False;
 
-implementation uses Writer, AppUI, System.Math, newClassBuilder;
+implementation uses Writer, AppUI, System.Math, newClassBuilder, System.IOUtils;
+
+const LayerListMinWidth = 290;
 
 // размер шрифта списка слоев и заголовка (имя активного слоя) - UI.Metrics.ListFontSize;
 // высота строки - по шрифту, не меньше 24 (флажок 20 + отступы)
@@ -210,7 +243,7 @@ begin
  if PopupLayers = nil then Exit;
  W := GReadFloat('Layers_PopupW', PopupLayers.Width);
  H := GReadFloat('Layers_PopupH', PopupLayers.Height);
- if W < 200 then W := 200;
+ if W < LayerListMinWidth then W := LayerListMinWidth;
  if H < 160 then H := 160;
  PopupLayers.Width := W;
  PopupLayers.Height := H;
@@ -255,7 +288,7 @@ begin
 
  NewW := FPopupResizeStartSize.X + Dx;
  NewH := FPopupResizeStartSize.Y + Dy;
- if NewW < 200 then NewW := 200;
+ if NewW < LayerListMinWidth then NewW := LayerListMinWidth;
  if NewH < 160 then NewH := 160;
  PopupLayers.Width := NewW;
  PopupLayers.Height := NewH;
@@ -429,8 +462,8 @@ begin
  if PopupLayers <> nil then PopupLayers.OnClosePopup := PopupLayersClosePopup;
  if PopupLayers <> nil then PopupLayers.OnPopup := PopupLayersPopup;
  if PopupLayers <> nil then PopupLayers.OnResize := PopupLayersResize;
- TreeLayers.OnMouseDown := TreeLayersMouseDown;
 {$IFDEF ANDROID}
+ TreeLayers.OnMouseDown := TreeLayersMouseDown;
 // TSizeGrip меняет размер окна-формы, в которой лежит; список на Android -
 // панель внутри главной формы (окна там не меняют размер) - размер панели
 // меняют обработчики перетаскивания фрейма
@@ -448,6 +481,12 @@ end;
 // popup закрыт полностью: содержимое вернулось во фрейм
 procedure TLayerFrame.PopupLayersClosePopup(Sender: TObject);
 begin
+{$IFDEF ANDROID}
+ ReleaseLayerCheckTouch;
+ FDownValid := False;
+ FTapItem := nil;
+{$ENDIF}
+ HideSelectMenu(nil);
  FPopupShown := False;
  FPopupClosedTick := TThread.GetTickCount64;
 // размер, заданный пользователем, - в настройки (при следующем открытии он же)
@@ -477,6 +516,7 @@ begin
 // дерево перестраивается всегда: при открытии карты старая форма освобождается,
 // и новая таблица слоев может оказаться по тому же адресу - тогда пункты
 // дерева ссылались бы на слои освобожденной таблицы
+ HideSelectMenu(nil);
  FLayerTable := Value;
  RebuildTree;
  SyncHeader;
@@ -664,9 +704,11 @@ begin
 // заголовок рисуется как строка списка (HeaderBgPaint): флажок невидим, но
 // принимает нажатия; квадрат и метка не показываются
  Chk.Opacity := 0;
+ Chk.OnMouseUp := HeaderBgMouseUp;
  Col.Visible := False;
  Nm.Visible := False;
  HeaderBg.OnPaint := HeaderBgPaint;
+ HeaderBg.OnMouseUp := HeaderBgMouseUp;
  HeaderLay.OnResize := HeaderLayResize;
  HeaderLayResize(HeaderLay);
 end;
@@ -736,6 +778,11 @@ var
 begin
  TraceList('RebuildTree start (FUpdating=' + BoolToStr(FUpdating, True) + ')');
  if FUpdating then Exit;
+{$IFDEF ANDROID}
+ ReleaseLayerCheckTouch;
+ FDownValid := False;
+ FTapItem := nil;
+{$ENDIF}
  FUpdating := True;
  try
 // не TreeLayers.Clear: он обходит Content.Controls по индексу, запомненному до
@@ -755,7 +802,6 @@ begin
    TreeLayers.EndUpdate;
   end;
   FLayerToItem.Clear;
-  FTapItem := nil;
   if FLayerTable = nil then Exit;
 
   for I := 0 to FLayerTable.L2Count - 1 do
@@ -992,42 +1038,83 @@ begin
   TThread.ForceQueue(nil, procedure begin CloseList; end);
 end;
 
-procedure TLayerFrame.TreeLayersMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+function TLayerFrame.IsLayerCheckHit(Item: TTreeViewItem; X, Y: Single): Boolean;
+var PItem: TPointF;
+    Left: Single;
 begin
- FDownPos := TPointF.Create(X, Y);
- FDownValid := True;
+ PItem := Item.AbsoluteToLocal(TreeLayers.LocalToAbsolute(PointF(X, Y)));
+ Left := ItemContentLeft(Item) + 2;
+ Result := (PItem.X >= Left) and (PItem.X <= Left + 20);
 end;
 
-// смена выделения в дереве (в т.ч. клавишами) слой не выбирает - выбор
-// щелчком (TreeLayersMouseUp) или кнопкой OK. На Android - по двойному
-// нажатию: первое только выделяет пункт (группа не раскрывается), отпускание
-// после сдвига пальца (прокрутка) нажатием не считается; второе нажатие на тот
-// же пункт - флажок видимости, раскрытие/свертывание группы или выбор слоя
+{$IFDEF ANDROID}
+procedure TLayerFrame.ReleaseLayerCheckTouch;
+begin
+ if FCheckItem = nil then Exit;
+ FCheckItem := nil;
+ TreeLayers.AniCalculations.Down := False;
+ TreeLayers.AniCalculations.TouchTracking := FSavedTouchTracking;
+end;
+
+procedure TLayerFrame.TreeLayersMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+var Item: TTreeViewItem;
+begin
+ if Button <> TMouseButton.mbLeft then Exit;
+ ReleaseLayerCheckTouch;
+ FDownPos := PointF(X, Y);
+ FDownValid := True;
+ if FUpdating then Exit;
+ Item := TreeLayers.ItemByPoint(X, Y);
+ if (Item = nil) or (Item.TagObject = nil) or not IsLayerCheckHit(Item, X, Y) then Exit;
+ FCheckItem := Item;
+ FTapItem := nil;
+ FSavedTouchTracking := TreeLayers.AniCalculations.TouchTracking;
+ TreeLayers.AniCalculations.TouchTracking := [];
+end;
+{$ENDIF}
+
+// На Android флажок переключается одним касанием. Для выбора слоя и
+// раскрытия группы остается двойное касание. Сдвиг пальца отменяет нажатие.
 procedure TLayerFrame.TreeLayersMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
 var
  Item: TTreeViewItem;
  L: TResource;
- PAbs: TPointF;
- PItem: TPointF;
+ IsCheckHit: Boolean;
 {$IFDEF ANDROID}
  Moved: Boolean;
+ CheckItem: TTreeViewItem;
 {$ENDIF}
 begin
 {$IFDEF ANDROID}
- Moved := FDownValid and ((Abs(X - FDownPos.X) > 10) or (Abs(Y - FDownPos.Y) > 10));
+ CheckItem := nil;
+ Moved := False;
+ if Button = TMouseButton.mbLeft then begin
+  CheckItem := FCheckItem;
+  ReleaseLayerCheckTouch;
+  Moved := not FDownValid or (Abs(X - FDownPos.X) > 10) or (Abs(Y - FDownPos.Y) > 10);
+  FDownValid := False;
+  if Moved then begin
+   FTapItem := nil;
+   Exit;
+  end;
+ end;
 {$ENDIF}
- FDownValid := False;
  if FUpdating then Exit;
- Item := TreeLayers.ItemByPoint(X, Y) as TTreeViewItem;
+ Item := TreeLayers.ItemByPoint(X, Y);
  if Item = nil then Exit;
  L := TResource(Item.TagObject);
  if L = nil then Exit;
-// флажок видимости - X=2..22 (EnsureItemForLayer): щелчок по нему слой не выбирает
- PAbs := TreeLayers.LocalToAbsolute(TPointF.Create(X, Y));
- PItem := Item.AbsoluteToLocal(PAbs);
+ if Button = TMouseButton.mbRight then begin
+  TreeLayers.Selected := Item;
+  ShowSelectMenu(L, TreeLayers, PointF(X, Y));
+  Exit;
+ end;
+ if Button <> TMouseButton.mbLeft then Exit;
+ IsCheckHit := IsLayerCheckHit(Item, X, Y);
 {$IFDEF ANDROID}
- if Moved then begin
-  FTapItem := nil;
+ if (CheckItem <> nil) or IsCheckHit then begin
+  if (CheckItem = Item) and IsCheckHit then
+   TThread.ForceQueue(nil, procedure begin ToggleLayerCheck(L); end);
   Exit;
  end;
  if (FTapItem <> Item) or (TThread.GetTickCount64 - FTapTick > 500) then begin
@@ -1037,13 +1124,12 @@ begin
   Exit;
  end;
  FTapItem := nil;
-{$ENDIF}
-// флажок видимости (зона X 2..22 правее кнопки раскрытия) - переключить слой
-// (у группы - и вложенные), слой не выбирается
- if (PItem.X >= ItemContentLeft(Item) + 2) and (PItem.X <= ItemContentLeft(Item) + 22) then begin
+{$ELSE}
+ if IsCheckHit then begin
   TThread.ForceQueue(nil, procedure begin ToggleLayerCheck(L); end);
   Exit;
  end;
+{$ENDIF}
  TreeLayers.Selected := Item;
 // действия - после выхода из обработки нажатия деревом: выбор слоя (через
 // OnActiveLayerChanged / OnLayerSelected формы) и раскрытие группы меняют
@@ -1089,6 +1175,224 @@ begin
  if TreeLayers.Selected <> nil then L := TResource(TreeLayers.Selected.TagObject);
  if L <> nil then SelectLayer(L);
  TThread.ForceQueue(nil, procedure begin CloseList; end);
+end;
+
+procedure TLayerFrame.btnAddClick(Sender: TObject);
+var L: TResource;
+begin
+ L := ActiveLayer;
+ if TreeLayers.Selected <> nil then L := TResource(TreeLayers.Selected.TagObject);
+ ShowSelectMenu(L, btnAdd, PointF(0, {$IFDEF MSWINDOWS}btnAdd.Height{$ELSE}0{$ENDIF}));
+end;
+
+procedure TLayerFrame.HeaderBgMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+var P: TPointF;
+begin
+ if (Button <> TMouseButton.mbRight) or ListOpen then exit;
+ P := HeaderBg.AbsoluteToLocal(TControl(Sender).LocalToAbsolute(PointF(X, Y)));
+ P.Y := HeaderBg.Height;
+ ShowSelectMenu(ActiveLayer, HeaderBg, P);
+end;
+
+procedure TLayerFrame.ShowSelectMenu(Layer: TResource; AnchorControl: TControl; const Anchor: TPointF);
+const Titles: array[TLayerSelectKind] of String = ('Объекты на слое', 'Площадные', 'Линейные', 'Точечные', 'Надписи');
+{$IFNDEF MSWINDOWS}
+      MaxRowHeight = 36;
+      TextSidePadding = 8;
+{$ENDIF}
+var Kind: TLayerSelectKind;
+    P: TPointF;
+{$IFDEF MSWINDOWS}
+    MenuItem: TMenuItem;
+{$ELSE}
+    Host: TFmxObject;
+    HostForm: TCommonCustomForm;
+    Item: TListBoxItem;
+    Layout: TTextLayout;
+    HostWidth, HostHeight, W, H: Single;
+{$IFNDEF ANDROID}
+    RowHeight: Single;
+{$ENDIF}
+{$ENDIF}
+begin
+ if not Assigned(OnSelectObjects) or (FLayerTable = nil) or (Layer = nil) or (FLayerTable.LinearLayers.IndexOf(Layer) = -1) then exit;
+{$IFDEF MSWINDOWS}
+ if FSelectMenuOpen then exit;
+ // FMX вызывает OnClick по таймеру после выхода из Popup.
+ FreeAndNil(FSelectMenu);
+ FSelectMenu := TPopupMenu.Create(Self);
+ FSelectMenu.Parent := AnchorControl;
+ for Kind := Low(TLayerSelectKind) to High(TLayerSelectKind) do begin
+  MenuItem := TMenuItem.Create(FSelectMenu);
+  MenuItem.Text := Titles[Kind];
+  if (Kind = lskAll) and IsGroupLayer(Layer) then MenuItem.Text := 'Объекты в группе';
+  MenuItem.Tag := Ord(Kind);
+  MenuItem.TagObject := Layer;
+  MenuItem.OnClick := SelectMenuItemClick;
+  FSelectMenu.AddObject(MenuItem);
+ end;
+ P := AnchorControl.LocalToScreen(Anchor);
+ FSelectMenuOpen := True;
+ try
+  FSelectMenu.Popup(P.X, P.Y);
+ finally
+  FSelectMenuOpen := False;
+ end;
+{$ELSE}
+ if AnchorControl = HeaderBg then begin
+  if (Root = nil) or not (Root.GetObject is TCommonCustomForm) then exit;
+  HostForm := TCommonCustomForm(Root.GetObject);
+  Host := HostForm;
+  HostWidth := HostForm.ClientWidth;
+  HostHeight := HostForm.ClientHeight;
+ end else begin
+  Host := PopupLay;
+  HostWidth := PopupLay.Width;
+  HostHeight := PopupLay.Height;
+ end;
+ if (HostWidth <= 2) or (HostHeight <= 2) then exit;
+ if FSelectShade = nil then begin
+  FSelectShade := TRectangle.Create(Self);
+  FSelectShade.Stored := False;
+  FSelectShade.Align := TAlignLayout.Contents;
+  FSelectShade.Fill.Kind := TBrushKind.None;
+  FSelectShade.Stroke.Kind := TBrushKind.None;
+  FSelectShade.OnMouseUp := SelectShadeMouseUp;
+  FSelectPanel := TRectangle.Create(FSelectShade);
+  FSelectPanel.Parent := FSelectShade;
+  FSelectPanel.Fill.Color := TAlphaColors.White;
+  FSelectPanel.Stroke.Color := TAlphaColors.Gray;
+  FSelectPanel.Padding.Rect := TRectF.Create(1, 1, 1, 1);
+  FSelectList := TListBox.Create(FSelectPanel);
+  FSelectList.Parent := FSelectPanel;
+  FSelectList.Align := TAlignLayout.Client;
+  FSelectList.ShowScrollBars := False;
+  FSelectList.OnItemClick := SelectListItemClick;
+  for Kind := Low(TLayerSelectKind) to High(TLayerSelectKind) do begin
+   Item := TListBoxItem.Create(FSelectList);
+   Item.Parent := FSelectList;
+   Item.Text := Titles[Kind];
+{$IFDEF ANDROID}
+   Item.Height := MaxRowHeight;
+{$ENDIF}
+   Item.StyledSettings := Item.StyledSettings - [TStyledSetting.Other];
+   Item.TextSettings.HorzAlign := TTextAlign.Leading;
+   Item.TextSettings.Trimming := TTextTrimming.Character;
+   Item.Tag := Ord(Kind);
+  end;
+ end;
+{$IFNDEF ANDROID}
+ RowHeight := Floor((HostHeight - FSelectPanel.Padding.Top - FSelectPanel.Padding.Bottom) / (Ord(High(TLayerSelectKind)) + 1));
+ if RowHeight < 1 then exit;
+ if RowHeight > MaxRowHeight then RowHeight := MaxRowHeight;
+{$ENDIF}
+ FSelectShade.Parent := Host;
+{$IFDEF ANDROID}
+ UISetRule(FSelectList, 'ui:android:font-3');
+{$ENDIF}
+ FSelectList.ItemIndex := -1;
+ if IsGroupLayer(Layer) then FSelectList.ListItems[Ord(lskAll)].Text := 'Объекты в группе' else FSelectList.ListItems[Ord(lskAll)].Text := Titles[lskAll];
+ W := 0;
+ H := FSelectPanel.Padding.Top + FSelectPanel.Padding.Bottom;
+ Layout := TTextLayoutManager.DefaultTextLayout.Create;
+ try
+  Layout.MaxSize := PointF(High(SmallInt), High(SmallInt));
+  Layout.WordWrap := False;
+  for Kind := Low(TLayerSelectKind) to High(TLayerSelectKind) do begin
+   Item := FSelectList.ListItems[Ord(Kind)];
+   Item.TagObject := Layer;
+{$IFNDEF ANDROID}
+   Item.Height := RowHeight;
+{$ENDIF}
+   Item.ApplyStyleLookup;
+   H := H + Item.Height;
+   Layout.BeginUpdate;
+   try
+    Layout.Font.Assign(Item.ResultingTextSettings.Font);
+    Layout.Text := Item.Text;
+   finally
+    Layout.EndUpdate;
+   end;
+   W := Max(W, Layout.TextWidth);
+  end;
+ finally
+  Layout.Free;
+ end;
+ W := Min(HostWidth, Ceil(W) + 2 * TextSidePadding + FSelectPanel.Padding.Left + FSelectPanel.Padding.Right);
+{$IFDEF ANDROID}
+ FSelectList.ShowScrollBars := H > HostHeight;
+ H := Min(H, HostHeight);
+{$ENDIF}
+ P := FSelectShade.AbsoluteToLocal(AnchorControl.LocalToAbsolute(Anchor));
+ if P.Y + H > HostHeight then P.Y := P.Y - H;
+ FSelectPanel.SetBounds(EnsureRange(P.X, 0, HostWidth - W), EnsureRange(P.Y, 0, HostHeight - H), W, H);
+ FSelectShade.BringToFront;
+ FSelectShade.Visible := True;
+{$ENDIF}
+end;
+
+{$IFNDEF MSWINDOWS}
+procedure TLayerFrame.SelectShadeMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+var P: TPointF;
+begin
+ HideSelectMenu(nil);
+ if (Button <> TMouseButton.mbRight) or (FSelectShade.Parent <> PopupLay) or not ListOpen then exit;
+ P := TreeLayers.AbsoluteToLocal(FSelectShade.LocalToAbsolute(PointF(X, Y)));
+ if TRectF.Create(0, 0, TreeLayers.Width, TreeLayers.Height).Contains(P) then TreeLayersMouseUp(TreeLayers, Button, Shift, P.X, P.Y);
+end;
+
+procedure TLayerFrame.SelectListItemClick(const Sender: TCustomListBox; const Item: TListBoxItem);
+begin
+ if Item <> nil then SelectMenuItemClick(Item);
+end;
+{$ENDIF}
+
+procedure TLayerFrame.HideSelectMenu(Sender: TObject);
+begin
+{$IFNDEF MSWINDOWS}
+ if FSelectShade <> nil then FSelectShade.Visible := False;
+{$ENDIF}
+end;
+
+procedure TLayerFrame.SelectMenuItemClick(Sender: TObject);
+var L: TResource;
+    Kind: TLayerSelectKind;
+begin
+ L := TResource(TFmxObject(Sender).TagObject);
+ Kind := TLayerSelectKind(TFmxObject(Sender).Tag);
+ HideSelectMenu(nil);
+ TThread.ForceQueue(nil,
+  procedure
+  var IncludeChildren: Boolean;
+  begin
+   if (L = nil) or (FLayerTable = nil) or (FLayerTable.LinearLayers.IndexOf(L) = -1) or not Assigned(OnSelectObjects) then exit;
+   IncludeChildren := IsGroupLayer(L);
+   OnSelectObjects(Self, L, IncludeChildren, Kind);
+  end);
+end;
+
+procedure TLayerFrame.btnAbrisTemplateClick(Sender: TObject);
+var
+ FileName: String;
+begin
+ if (FTwgForm = nil) or (FTwgForm.LayerTable = nil) then exit;
+ FileName := TPath.Combine(String(MainPath), 'AbrisOZN.txt');
+ if not TFile.Exists(FileName) then begin
+  ShowMessage('Не найден шаблон абриса: ' + FileName);
+  exit;
+ end;
+ //
+ try
+  if not FTwgForm.LayerTable.LoadFromFile(AnsiString(FileName), False, True) then begin
+   ShowMessage('Не удалось прочитать шаблон абриса: ' + FileName);
+   exit;
+  end;
+  ClassRebuildBlock := True;
+  NotifyLayerVisibilityChanged;
+  RefreshUI;
+ except
+  on E: Exception do ShowMessage('Не удалось применить шаблон абриса: ' + E.Message);
+ end;
 end;
 
 procedure TLayerFrame.btnCancelClick(Sender: TObject);
@@ -1279,7 +1583,7 @@ begin
  if Assigned(OnBeforeVisibilityClassBuild) then
   OnBeforeVisibilityClassBuild(Self);
  if FTwgForm <> nil then begin
-  ClassReBuildIndex := True;
+ // ClassReBuildIndex := True;
   FTwgForm.ClassBuildII;
  end;
  F := nil;

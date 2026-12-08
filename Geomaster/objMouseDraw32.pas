@@ -554,7 +554,6 @@ begin
  TimerClose;
  try
  Error:='0';
- inherited Destroy;
  If mpTwig<>nil then begin mpTwig.Twig:=nil;mpTwig.Free;mpTwig:=nil;end;
  Error:='1';
  Error:='2';
@@ -573,7 +572,6 @@ begin
   Twigs.Twigs.AtDelete(TWG_Twig,I);
  except
   WriteIn(['Отладчик : сообщение от '+ClassName+'. Шаг отладки :'+Error]);
-  If Assigned(FreeProc) then FreeProc;
   fixTimer.Free;
  { If Error='1' then  begin AccuDrawForm:=TAccuDrawForm.Create(ApplicationMainForm);
                            AccuDrawForm.OnReturn:=Return;
@@ -581,6 +579,7 @@ begin
  end;
  HatchLot.Free;
 // unfixTimer.Free;
+  inherited Destroy;
 end;
 
 procedure TMousePainter.CreateTwig;
@@ -1725,16 +1724,19 @@ end;
 function TMousePainter.Hint: String;
 var D: TDot;
 begin
- Result := inherited Hint;
+ Result := '';
  if (mpTwig <> nil) and (mpTwig.Twig <> nil) then begin
-  Result := ClassName + ' Длина = ' + FloatToStrF(mpTwig.Twig.GetLength, ffFixed, 15, 3);
+  Result := 'Длина = ' + FloatToStrF(mpTwig.Twig.GetLength, ffFixed, 15, 3);
   if (mpTwig.mX <> xyNull) and (mpTwig.Twig.Coord.Count > 0) then begin
    D := mpTwig.Twig[mpTwig.Twig.Coord.Count - 1];
    Result := Result + '  Рисуем = ' + FloatToStrF(Distance(D.XDot, D.YDot, mpTwig.mX, mpTwig.mY), ffFixed, 15, 3);
   end;
  end;
- if (fixPoint1 <> nil) and fixPoint1.Visible and (fixPoint2.mX <> xyNull) then
-  Result := Result + '  От точки = ' + FloatToStrF(Distance(fixPoint1.mX, fixPoint1.mY, fixPoint2.mX, fixPoint2.mY), ffFixed, 15, 3);
+ if (fixPoint1 <> nil) and fixPoint1.Visible and (fixPoint2.mX <> xyNull) then begin
+  if Result <> '' then Result := Result + '  ';
+  Result := Result + 'От точки = ' + FloatToStrF(Distance(fixPoint1.mX, fixPoint1.mY, fixPoint2.mX, fixPoint2.mY), ffFixed, 15, 3);
+ end;
+ if Result = '' then Result := inherited Hint;
 end;
 
 function TMousePainter.GetHatchTwig(Index: Integer): TTwig;

@@ -44,6 +44,7 @@ type
  //
   Param4S: AnsiString;  {строковое имя блока из таблицы блоков}
                         {конечное смещение?}
+  dxfPattern: TogsProperties;
   constructor Create;
   constructor AssignPartOfLineType(PLT: TPartOfLineType);
   constructor Load(Stream: TogsStream); override;

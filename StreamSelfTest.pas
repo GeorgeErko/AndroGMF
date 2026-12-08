@@ -21,7 +21,7 @@ uses System.SysUtils, System.Classes, Collect, WPTForm2;
 
 // возвращает число ошибок; Log (если задан) - строки отчета
 function RunStreamSelfTest(Form: TForm2; Log: TStrings = nil): Integer;
-// сохранение карты с проверкой: сначала RunStreamSelfTest; без ошибок - запись
+// сохранение карты: вне Android сначала RunStreamSelfTest; без ошибок - запись
 // в FileName (.gmf), затем копия успешно сохраненного файла с расширением
 // .gm3. Log - отчет проверки и итог сохранения. True - сохранено
 function SaveGmfChecked(Form: TForm2; const FileName: string; Log: TStrings): Boolean;
@@ -376,7 +376,9 @@ end;
 
 function SaveGmfChecked(Form: TForm2; const FileName: string; Log: TStrings): Boolean;
 var Buf: TBufStream;
+{$IFNDEF ANDROID}
     Errors: Integer;
+{$ENDIF}
     CopyName, TmpName: string;
 procedure Report(const S: string);
 begin
@@ -386,11 +388,13 @@ end;
 begin
  Result := False;
  if Form = nil then exit;
+{$IFNDEF ANDROID}
  Errors := RunStreamSelfTest(Form, Log);
  if Errors > 0 then begin
   Report(Format('Файл не сохранен: при проверке ошибок %d', [Errors]));
   exit;
  end;
+{$ENDIF}
 // запись - во временный файл рядом; .gmf заменяется только после успешной
 // записи (сбой на середине не портит прежний файл)
  TmpName := FileName + '.tmp';

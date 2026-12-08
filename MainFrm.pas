@@ -129,9 +129,7 @@ end;
 procedure TMainForm.btnLocalOpenClick(Sender: TObject);
 begin
  localOpenForm := TlocalOpenForm.Create(Self);
-{$IFDEF ANDROID}
- localOpenForm.BaseDir := UserMapsDir; // папка карт исполнителя (Documents/подпапка)
-{$ENDIF}
+ localOpenForm.BaseDir := UserMapsDir; // папка последнего сохранения карты
  localOpenForm.FCallBack := OpenGmfFile;
  ShowDialog(localOpenForm); // модально: Windows - окно, Android - панель поверх формы
 end;

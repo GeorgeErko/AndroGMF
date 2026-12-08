@@ -1,0 +1,36 @@
+Win64 Python hook example
+
+Dependency: https://github.com/lmbelo/python4delphi
+Tested revision: d02e0fbecc65c104837ae1f103148044ef6e6f61
+Source location used by GrapherTest.dpr: Delphi-Andro\Win64\Python4Delphi\Source
+Python runtime: CPython 3.11 x64 (tested 3.11.9).
+Default home: %LOCALAPPDATA%\Programs\Python\Python311
+Override home with the GRAPHER_PYTHON_HOME environment variable before launching.
+
+Deploy python_context.py and python_probe.py beside GrapherTest.exe.
+The Python button reads both files afresh and creates a Tool instance.
+PyTest reloads and finishes 100 tools on an independent controller.
+Define GRAPHER_CONSOLE to build with a console; otherwise GUI is used.
+Pass --standalone-window to enable external UI control of the FMX form.
+WriteIn appends to GrapherTest.log beside the executable.
+
+Script entry point: class Tool. All callbacks are optional.
+Callbacks: on_activate, on_deactivate, on_cancel, on_mouse_down,
+on_mouse_move, on_mouse_up, on_mouse_wheel, on_key_down, on_key_up.
+Signature: callback(self, event, ctx). Return True to consume an input event.
+Lifecycle events receive event=None. Other events receive a dictionary.
+Mouse button ordinals: left=0, right=1, middle=2; check has_button first.
+Key callbacks expose both key and char because FMX character input may have key=0.
+
+ctx: session_id, active, status, request_redraw(), finish(), cancel(), log(text).
+Commands are applied to the Delphi session after the callback returns.
+The Python context is a Python object containing data and pending commands;
+it does not wrap a Delphi pointer. It is invalidated when the tool deactivates.
+This first bridge exposes no map mutations, markers or overlay drawing yet.
+Python execution and all callbacks run on the runtime creation/UI thread.
+Long-running Python callbacks block that thread.
+
+Hook holds a strong runtime interface and Python Variant references.
+Python instances are released before runtime finalization.
+The form releases its controller before releasing its runtime interface.
+Lifecycle counters track Delphi objects, not every Python allocation.

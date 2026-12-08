@@ -1,4 +1,4 @@
-﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <PropertyGroup>
         <ProjectGuid>{0DC39699-86D4-4FAE-BBE7-D474BDA283B0}</ProjectGuid>
         <MainSource>GrapherTest.dpr</MainSource>
@@ -98,7 +98,7 @@
         <Base>true</Base>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
-        <DCC_UnitSearchPath>..\..\rewriteGMF;..\..\GMF;..\..\JSON;..\GMFReader;..\..;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+        <DCC_UnitSearchPath>..\..\rewriteGMF;..\..\GMF;..\..\JSON;..\GMFReader;..\..;C:\D\!!!DZ\Delphi-Andro;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_DcuOutput>.\$(Platform)\$(Config)</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
@@ -195,7 +195,7 @@
         <AppDPIAwarenessMode>PerMonitorV2</AppDPIAwarenessMode>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2)'!=''">
-        <DCC_Define>DEBUG;GMF;GMF_READER;$(DCC_Define)</DCC_Define>
+        <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>
         <DCC_Optimize>false</DCC_Optimize>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
         <DCC_RangeChecking>true</DCC_RangeChecking>
@@ -230,11 +230,18 @@
         <DCC_DebugInfoInExe>true</DCC_DebugInfoInExe>
         <DCC_ConsoleTarget>true</DCC_ConsoleTarget>
         <DCC_ExeOutput>C:\D\!!!DZ\Delphi-Andro\WIN\WORKPATH\</DCC_ExeOutput>
+        <DCC_Define>GMF;$(DCC_Define)</DCC_Define>
+        <DCC_UnitSearchPath>C:\D\!!!DZ\Delphi-Andro\COMPS;C:\D\!!!DZ\Delphi-Andro\Geomaster;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     </PropertyGroup>
     <ItemGroup>
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
+        <DCCReference Include="..\..\Win64\Python4Delphi\Source\PythonEngine.pas"/>
+        <DCCReference Include="..\..\Win64\Python4Delphi\Source\VarPyth.pas"/>
+        <DCCReference Include="..\..\Win64\Python4Delphi\Source\MethodCallBack.pas"/>
+        <DCCReference Include="..\ogcPythonMouseHook.pas"/>
+        <DCCReference Include="GrapherPythonTests.pas"/>
         <DCCReference Include="..\..\GMF\Writer.pas"/>
         <DCCReference Include="..\ogcMemStream.pas"/>
         <DCCReference Include="..\ogcBasic.pas"/>
@@ -250,6 +257,11 @@
         <DCCReference Include="..\GMFGeometry.pas"/>
         <DCCReference Include="..\ogcMapSpace.pas"/>
         <DCCReference Include="..\ogcSkiaDrawer.pas"/>
+        <DCCReference Include="..\ogcMouseController.pas"/>
+        <DCCReference Include="..\ogcMouseMarker.pas"/>
+        <DCCReference Include="GrapherMarkerProbe.pas"/>
+        <DCCReference Include="GrapherHookTests.pas"/>
+        <DCCReference Include="..\ogcRegistry.pas"/>
         <DCCReference Include="GrapherTestMain.pas">
             <Form>FormGrapherTest</Form>
         </DCCReference>

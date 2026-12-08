@@ -129,7 +129,7 @@ type
    Procedure FreePoint;
    Procedure DrawPoint(const Canvas: ISkCanvas);
    Procedure SetTextManager(const Attr, Value: String; UpdateResults: Boolean; const OnDone: TProc<Boolean>);
-   Function InsertPoint(PD: TPointDot): Boolean;
+   Function InsertPoint(PD: TPointDot): Boolean; virtual;
    Procedure AddPointToMap;
    Procedure TimerTick(Sender: TObject);
    Procedure AskPerLine(X1, Y1, X2, Y2: Double);

@@ -48,7 +48,8 @@ type
  procedure DendroPickFile(AOwner: TComponent; const Dir, Mask: String; const OnPicked: TProc<String>);
 // имя файла для записи (Android - запрос имени, файл в Dir; Windows -
 // TSaveDialog); OnName вызывается всегда, при отмене - с пустым именем
- procedure DendroSaveFile(AOwner: TComponent; const Dir, DefaultName: String; const OnName: TProc<String>);
+ procedure DendroSaveFile(AOwner: TComponent; const Dir, DefaultName: String; const OnName: TProc<String>); overload;
+ procedure DendroSaveFile(AOwner: TComponent; const Dir, DefaultName: String; SaveFlag: Boolean; const OnName: TProc<String, Boolean>); overload;
 // CSV: чтение (cp1251 или UTF-8 по BOM) и запись (cp1251)
  procedure CsvLoad(const FileName: String; St: TStrings);
  procedure CsvSave(St: TStrings; const FileName: String);
@@ -59,7 +60,7 @@ type
 implementation
 
 uses FMX.DialogService, newProcs, newConsts, newResource, newProperties,
-     FrameDendro{$IFDEF ANDROID}, DlgLocalOpen{$ENDIF};
+     FrameDendro, UndoColNew{$IFDEF ANDROID}, DlgLocalOpen{$ENDIF};
 
 {$R *.fmx}
 
@@ -156,6 +157,17 @@ begin
   D.Free;
  end;
 {$ENDIF}
+end;
+
+procedure DendroSaveFile(AOwner: TComponent; const Dir, DefaultName: String; SaveFlag: Boolean; const OnName: TProc<String, Boolean>);
+var
+ FileSelected: TProc<String>;
+begin
+ FileSelected := procedure(FileName: String)
+ begin
+  OnName(FileName, SaveFlag);
+ end;
+ DendroSaveFile(AOwner, Dir, DefaultName, FileSelected);
 end;
 
 { TFrameJSON }
@@ -498,6 +510,7 @@ begin
   // точка - в карте: при ошибке дальше не освобождается
    Imported[J] := nil;
   end;
+  if (Imported.Count > 0) and (FTwgForm.Undo <> nil) then TUndo(FTwgForm.Undo).Clear;
   MessageInform(AnsiString(IntToStr(Imported.Count) + ' ЗН импортировано из файла ' + FileName));
   Imported.Clear;
   FTwgForm.ClassBuildII;

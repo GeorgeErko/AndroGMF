@@ -58,7 +58,7 @@ object LayerFrame: TLayerFrame
       object TreeLayers: TTreeView
         Align = Client
         Size.Width = 460.000000000000000000
-        Size.Height = 240.000000000000000000
+        Size.Height = 207.000000000000000000
         Size.PlatformDefault = False
         TabOrder = 0
         OnMouseUp = TreeLayersMouseUp
@@ -67,9 +67,9 @@ object LayerFrame: TLayerFrame
       end
       object ButtonsLay: TLayout
         Align = Bottom
-        Position.Y = 240.000000000000000000
+        Position.Y = 207.000000000000000000
         Size.Width = 460.000000000000000000
-        Size.Height = 40.000000000000000000
+        Size.Height = 73.000000000000000000
         Size.PlatformDefault = False
         TabOrder = 1
         object btnAllOn: TButton
@@ -80,7 +80,7 @@ object LayerFrame: TLayerFrame
           Margins.Right = 5.000000000000000000
           Margins.Bottom = 3.000000000000000000
           Position.X = 5.000000000000000000
-          Position.Y = 5.000000000000000000
+          Position.Y = 38.000000000000000000
           Size.Width = 70.000000000000000000
           Size.Height = 25.000000000000000000
           Size.PlatformDefault = False
@@ -97,7 +97,7 @@ object LayerFrame: TLayerFrame
           Margins.Right = 5.000000000000000000
           Margins.Bottom = 3.000000000000000000
           Position.X = 85.000000000000000000
-          Position.Y = 5.000000000000000000
+          Position.Y = 38.000000000000000000
           Size.Width = 80.000000000000000000
           Size.Height = 25.000000000000000000
           Size.PlatformDefault = False
@@ -105,23 +105,6 @@ object LayerFrame: TLayerFrame
           Text = #1054#1090#1082#1083'.'#1074#1089#1077
           TextSettings.Trimming = None
           OnClick = btnAllOffClick
-        end
-        object btnInvert: TButton
-          Align = Left
-          HelpKeyword = 'ui:android:font-4'
-          Margins.Left = 5.000000000000000000
-          Margins.Top = 5.000000000000000000
-          Margins.Right = 5.000000000000000000
-          Margins.Bottom = 3.000000000000000000
-          Position.X = 175.000000000000000000
-          Position.Y = 5.000000000000000000
-          Size.Width = 80.000000000000000000
-          Size.Height = 25.000000000000000000
-          Size.PlatformDefault = False
-          TabOrder = 2
-          Text = #1048#1085#1074#1077#1088#1090
-          TextSettings.Trimming = None
-          OnClick = btnInvertClick
         end
         object btnCancel: TButton
           Align = Right
@@ -131,7 +114,7 @@ object LayerFrame: TLayerFrame
           Margins.Right = 5.000000000000000000
           Margins.Bottom = 3.000000000000000000
           Position.X = 385.000000000000000000
-          Position.Y = 5.000000000000000000
+          Position.Y = 38.000000000000000000
           Size.Width = 70.000000000000000000
           Size.Height = 25.000000000000000000
           Size.PlatformDefault = False
@@ -148,7 +131,7 @@ object LayerFrame: TLayerFrame
           Margins.Right = 5.000000000000000000
           Margins.Bottom = 3.000000000000000000
           Position.X = 325.000000000000000000
-          Position.Y = 5.000000000000000000
+          Position.Y = 38.000000000000000000
           Size.Width = 50.000000000000000000
           Size.Height = 25.000000000000000000
           Size.PlatformDefault = False
@@ -157,9 +140,67 @@ object LayerFrame: TLayerFrame
           TextSettings.Trimming = None
           OnClick = btnOkClick
         end
+        object AbrisButtonsLay: TLayout
+          Align = MostTop
+          Size.Width = 460.000000000000000000
+          Size.Height = 33.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 2
+          object btnInvert: TButton
+            Align = Left
+            HelpKeyword = 'ui:android:font-4'
+            Margins.Left = 5.000000000000000000
+            Margins.Top = 4.000000000000000000
+            Margins.Right = 5.000000000000000000
+            Margins.Bottom = 4.000000000000000000
+            Position.X = 5.000000000000000000
+            Position.Y = 4.000000000000000000
+            Size.Width = 80.000000000000000000
+            Size.Height = 25.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 0
+            Text = #1048#1085#1074#1077#1088#1090
+            TextSettings.Trimming = None
+            OnClick = btnInvertClick
+          end
+          object btnAbrisTemplate: TButton
+            Align = Left
+            HelpKeyword = 'ui:android:font-4'
+            Margins.Left = 5.000000000000000000
+            Margins.Top = 4.000000000000000000
+            Margins.Right = 5.000000000000000000
+            Margins.Bottom = 4.000000000000000000
+            Position.X = 95.000000000000000000
+            Position.Y = 4.000000000000000000
+            Size.Width = 100.000000000000000000
+            Size.Height = 25.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 1
+            Text = #1064#1072#1073#1083#1086#1085' ('#1072#1073#1088#1080#1089')'
+            TextSettings.Trimming = None
+            OnClick = btnAbrisTemplateClick
+          end
+          object btnAdd: TButton
+            Align = Left
+            HelpKeyword = 'ui:android:font-4'
+            Margins.Left = 5.000000000000000000
+            Margins.Top = 4.000000000000000000
+            Margins.Right = 5.000000000000000000
+            Margins.Bottom = 4.000000000000000000
+            Position.X = 205.000000000000000000
+            Position.Y = 4.000000000000000000
+            Size.Width = 80.000000000000000000
+            Size.Height = 25.000000000000000000
+            Size.PlatformDefault = False
+            TabOrder = 2
+            Text = #1042#1099#1076#1077#1083#1080#1090#1100
+            TextSettings.Trimming = None
+            OnClick = btnAddClick
+          end
+        end
         object Layout1: TLayout
           Align = MostBottom
-          Position.Y = 33.000000000000000000
+          Position.Y = 66.000000000000000000
           Size.Width = 460.000000000000000000
           Size.Height = 7.000000000000000000
           Size.PlatformDefault = False

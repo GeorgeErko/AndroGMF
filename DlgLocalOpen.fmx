@@ -3,7 +3,7 @@ object localOpenForm: TlocalOpenForm
   Top = 0
   BorderStyle = Single
   Caption = #1054#1090#1082#1088#1099#1090#1100
-  ClientHeight = 505
+  ClientHeight = 535
   ClientWidth = 487
   Position = ScreenCenter
   FormFactor.Width = 320
@@ -21,8 +21,12 @@ object localOpenForm: TlocalOpenForm
     ItemSpaces.Top = 10.000000000000000000
     ItemSpaces.Bottom = 10.000000000000000000
     Align = Client
-    Size.Width = 367.000000000000000000
-    Size.Height = 462.000000000000000000
+    Margins.Left = 4.000000000000000000
+    Margins.Top = 4.000000000000000000
+    Margins.Right = 4.000000000000000000
+    Margins.Bottom = 4.000000000000000000
+    Size.Width = 479.000000000000000000
+    Size.Height = 431.000000000000000000
     Size.PlatformDefault = False
     TabOrder = 0
     ItemAppearanceObjects.ItemObjects.Accessory.Visible = False
@@ -31,8 +35,13 @@ object localOpenForm: TlocalOpenForm
   end
   object Panel1: TPanel
     Align = MostBottom
-    Position.Y = 462.000000000000000000
-    Size.Width = 487.000000000000000000
+    Margins.Left = 4.000000000000000000
+    Margins.Top = 2.000000000000000000
+    Margins.Right = 4.000000000000000000
+    Margins.Bottom = 2.000000000000000000
+    Position.X = 4.000000000000000000
+    Position.Y = 441.000000000000000000
+    Size.Width = 479.000000000000000000
     Size.Height = 43.000000000000000000
     Size.PlatformDefault = False
     TabOrder = 1
@@ -43,16 +52,21 @@ object localOpenForm: TlocalOpenForm
       Position.X = 10.000000000000000000
       Position.Y = 12.000000000000000000
       HelpKeyword = 'ui:android:font-2'
-      Size.Width = 465.000000000000000000
+      Size.Width = 457.000000000000000000
       Size.Height = 22.000000000000000000
       Size.PlatformDefault = False
     end
   end
   object Panel2: TPanel
-    Align = Right
-    Position.X = 367.000000000000000000
-    Size.Width = 120.000000000000000000
-    Size.Height = 462.000000000000000000
+    Align = MostBottom
+    Margins.Left = 4.000000000000000000
+    Margins.Top = 2.000000000000000000
+    Margins.Right = 4.000000000000000000
+    Margins.Bottom = 2.000000000000000000
+    Position.X = 4.000000000000000000
+    Position.Y = 488.000000000000000000
+    Size.Width = 479.000000000000000000
+    Size.Height = 45.000000000000000000
     Size.PlatformDefault = False
     TabOrder = 3
     object btnClose: TButton
@@ -60,13 +74,13 @@ object localOpenForm: TlocalOpenForm
       Default = True
       HelpKeyword = 'ui:android:font-2'
       ModalResult = 1
-      Position.X = 8.000000000000000000
-      Position.Y = 16.000000000000000000
-      Size.Width = 109.000000000000000000
+      Position.X = 397.000000000000000000
+      Position.Y = 11.000000000000000000
+      Size.Width = 70.000000000000000000
       Size.Height = 25.000000000000000000
       Size.PlatformDefault = False
       TabOrder = 0
-      Text = 'btnClose'
+      Text = #1054#1090#1084#1077#1085#1072
       TextSettings.Trimming = None
       OnClick = btnCloseClick
     end
@@ -75,26 +89,26 @@ object localOpenForm: TlocalOpenForm
       Default = True
       HelpKeyword = 'ui:android:font-2'
       ModalResult = 1
-      Position.X = 8.000000000000000000
-      Position.Y = 62.000000000000000000
-      Size.Width = 107.000000000000000000
+      Position.X = 312.000000000000000000
+      Position.Y = 11.000000000000000000
+      Size.Width = 70.000000000000000000
       Size.Height = 25.000000000000000000
       Size.PlatformDefault = False
       TabOrder = 2
-      Text = 'btnOpen'
+      Text = #1054#1090#1082#1088#1099#1090#1100
       TextSettings.Trimming = None
       OnClick = btnOpenClick
     end
     object btnDelete: TButton
       Anchors = [akTop, akRight]
       HelpKeyword = 'ui:android:font-2'
-      Position.X = 8.000000000000000000
-      Position.Y = 108.000000000000000000
-      Size.Width = 109.000000000000000000
+      Position.X = 2.000000000000000000
+      Position.Y = 10.000000000000000000
+      Size.Width = 70.000000000000000000
       Size.Height = 25.000000000000000000
       Size.PlatformDefault = False
       TabOrder = 1
-      Text = 'btnDelete'
+      Text = #1059#1076#1072#1083#1080#1090#1100
       TextSettings.Trimming = None
       OnClick = btnDeleteClick
     end

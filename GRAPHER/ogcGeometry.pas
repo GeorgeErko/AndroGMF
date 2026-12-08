@@ -923,6 +923,7 @@ begin
    Params.resCapture := Dist;
    Params.resCaptureOf := ckPoint;
    Params.resObject := Self;
+   Params.SetResultPoint(X, Y);
    Result := Params.resCapture <= Params.CaptureParam;
   end;
  end else
@@ -1315,6 +1316,7 @@ begin
     Params.resCapture := Dist;
     Params.resCaptureOf := ckLine;
     Params.resObject := Self;
+    Params.SetResultPoint(PX, PY);
     Result := Params.resCapture <= Params.CaptureParam;
     exit;
    end;
@@ -1511,6 +1513,7 @@ begin
    Params.resCapture := 0;
    Params.resCaptureOf := ckSinglePolygon;
    Params.resObject := Self;
+   Params.SetResultPoint(X_, Y_);
    Result := True;
   end;
  end;

@@ -17,6 +17,7 @@ Interface uses WpTwigs, Collect, WPTForm0, WpArcs, EcLot, HatchLot,
 Type
   TForm1=Class(TForm0)
   private
+    FRecoverySavePending: Boolean;
     function GetModified: boolean;
     procedure SetModified(const Value: boolean);virtual;
   public
@@ -86,6 +87,8 @@ Type
     Function  ObjectName:AnsiString;
 //         Function GetHandLot:Integer;
       Property Modified:boolean read GetModified write SetModified;
+      property RecoverySavePending: Boolean read FRecoverySavePending;
+      procedure MarkRecoverySaved;
     //
      Function FindTwigs(X, Y: Double; Col: PCollection; MinDisst: Double = 0.001): Integer;
      Function ModifiedTwig(Twig:TTwig;OnModifiedPrim:procModifiedPrim):boolean;
@@ -139,34 +142,6 @@ end;
           D.XDot:=D.XDot-VX;
          end;
       end;
-    For I:=0 to Twigs.LotsCount-1 do
-      begin
-       Lot:=Twigs.LAt(I);
-       If Lot.DataFonts<>nil then
-         begin
-           F:=Lot.DataFonts[0];
-            F.YF:=F.YF+VY;
-            F.XF:=F.XF-VX;
-         end;
-        If Lot.Fonts<>nil then
-        For J:=0 to Lot.Fonts.Count-1 do
-         begin
-           F:=Lot.Fonts[J];
-            F.YF:=F.YF+VY;
-            F.XF:=F.XF-VX;
-         end;
-        if Lot.Lines<>nil then
-        For J:=0 to Lot.Lines.Count-1 do
-         begin
-          Twig:=Lot.Lines[J];
-          For K:=0 to Twig.Coord.Count-1 do
-           begin
-            D:=Twig.Coord[K];
-            D.YDot:=D.YDot+VY;
-            D.XDot:=D.XDot-VX;
-           end;
-         end;
-      end;
      For I:=0 to Twigs.AnyCount-1 do
       begin
        P:=Twigs.AAt(I,W);
@@ -183,17 +158,6 @@ end;
           PD:=P;
           PD.YDot:=PD.YDot+VY;
           PD.XDot:=PD.XDot-VX;
-         if PD.Lines<>nil then
-         For J:=0 to PD.Lines.Count-1 do
-          begin
-           Twig:=PD.Lines[J];
-           For K:=0 to Twig.Coord.Count-1 do
-            begin
-             D:=Twig.Coord[K];
-             D.YDot:=D.YDot+VY;
-             D.XDot:=D.XDot-VX;
-            end;
-          end;
          end;
       end;
      About.XMax:=About.XMax{+About.XMin};
@@ -221,16 +185,6 @@ end;
           D:=Twig.Coord[J];
           D.XDot:=D.XDot+About.XMin;
           D.YDot:=D.YDot-About.YMin;
-         end;
-      end;
-    For I:=0 to Twigs.LotsCount-1 do
-      begin
-       Lot:=Twigs.LAt(I);
-        If Lot.DataFonts[0]<>nil then
-         begin
-           F:=Lot.DataFonts[0];
-            F.XF:=F.XF+About.XMin;
-            F.YF:=F.YF-About.YMin;
          end;
       end;
      For I:=0 to Twigs.AnyCount-1 do
@@ -504,30 +458,6 @@ procedure TForm1.CreateLayersView(Layers: PCollection;Znaks:PCollection = nil;Ma
     L:=Twigs.LAt(I);
     ID:=L.ClassCode;
     if not Find then Layers.Insert(TExt.Create(ID));
-     If L.DataFonts<>nil then
-      For J:=0 to L.DataFonts.Count-1 do
-       begin
-        ID:=TEFont(L.DataFonts[J]).ClassCode;
-        if not Find then Layers.Insert(TExt.Create(ID));
-       end;
-     If L.DataPoints<>nil then
-      For J:=0 to L.DataPoints.Count-1 do
-       begin
-        ID:=TPointDot(L.DataPoints[J]).Code;
-        if not Find then Layers.Insert(TExt.Create(ID));
-       end;
-     If L.Fonts<>nil then
-      For J:=0 to L.Fonts.Count-1 do
-       begin
-        ID:=TEFont(L.Fonts[J]).ClassCode;
-        if not Find then Layers.Insert(TExt.Create(ID));
-       end;
-     If L.Lines<>nil then
-      For J:=0 to L.Lines.Count-1 do
-       begin
-        ID:=TClassTwig(L.Lines[J]).Code;
-        if not Find then Layers.Insert(TExt.Create(ID));
-       end;
     If Znaks<>nil then
      For J:=0 to L.Coord.Count-1 do begin
       Tw:=L.GetTwig(Twigs,J);
@@ -551,24 +481,6 @@ procedure TForm1.CreateLayersView(Layers: PCollection;Znaks:PCollection = nil;Ma
     // If PD.userObj<>nil then begin
      // If PD.userObj.objType  = TWG_Block then TGeoBlock(PD.userObj).TwgForm.CreateLayersView(Layers,Znaks);
     // end;
-     If PD.DataFonts<>nil then
-      For J:=0 to PD.DataFonts.Count-1 do
-       begin
-        ID:=TEFont(PD.DataFonts[J]).ClassCode;
-        if not Find then Layers.Insert(TExt.Create(ID));
-       end;
-     If PD.Fonts<>nil then
-      For J:=0 to PD.Fonts.Count-1 do
-       begin
-        ID:=TEFont(PD.Fonts[J]).ClassCode;
-        if not Find then Layers.Insert(TExt.Create(ID));
-       end;
-     If PD.Lines<>nil then
-      For J:=0 to PD.Lines.Count-1 do
-       begin
-        ID:=TClassTwig(PD.Lines[J]).Code;
-        if not Find then Layers.Insert(TExt.Create(ID));
-       end;
      end;
    end;
   For I:=0 to Twigs.Bitmaps.Bitmaps.Count-1 do
@@ -1514,6 +1426,15 @@ procedure TForm1.SetModified(const Value: boolean);
 begin
  About.ModifiedObject:=ord(Value);
  Modified2:=Value;
+ FRecoverySavePending := Value;
+{$IFDEF DEBUG}
+ if Value and (Undo <> nil) and not MirrorObject then TUndo(Undo).Trace('map.modified', TUndo(Undo).Last);
+{$ENDIF}
+end;
+
+procedure TForm1.MarkRecoverySaved;
+begin
+ FRecoverySavePending := False;
 end;
 
 Function TForm1.TwiseArc(XDrag,YDrag:Double;Twig:TTwigArc):boolean;

@@ -36,7 +36,7 @@ uses
   MainFrmOSM, FMX.Memo.Types, System.Skia, System.ImageList, FMX.ImgList,
   InstLayerFrame, FMX.Ani, FMX.Layouts, FMX.Skia, FMX.Objects,
   FMX.Controls.Presentation, FMX.ScrollBox, FMX.Memo, FMX.Menus, FMX.ListBox,
-  SelectedObjects, FrameDendro, FrameJSON;
+  SelectedObjects, FrameDendro, FrameJSON, newForm0, GmfWorkOrder, System.Generics.Collections, EcLot;
 
 const
 // вкладка дендро-знаков панели точечных знаков
@@ -47,27 +47,57 @@ type
     btnSave: TCornerButton;
     btnSaveAs: TCornerButton;
     sbTrack: TSpeedButton;
+    sbHint: TSpeedButton;
+    sbAutoLawn: TSpeedButton;
     ImageListTrack: TImageList;
     btnFit: TCornerButton;
+    btnRest: TCornerButton;
+    pnlHistory: TLayout;
+    btnUndo: TButton;
+    btnRedo: TButton;
     procedure btnSaveClick(Sender: TObject);
     procedure btnSaveAsClick(Sender: TObject);
     procedure ToolButtonClick(Sender: TObject);
     procedure btnFitClick(Sender: TObject);
+    procedure btnPaintClick(Sender: TObject);
+    procedure btnRestClick(Sender: TObject);
+    procedure btnUndoClick(Sender: TObject);
+    procedure btnRedoClick(Sender: TObject);
   private
-    FLawnMenu: TPopupMenu;
     FAttractionMenu: TPopupMenu; // меню автопритягивания (PopUpAttraction)
     FAttractionPopup: Boolean; // меню показывается - пересоздавать его нельзя
     FGroupTag: Integer; // вид группы, контур которой рисуется
     FTrackMouse: TObject; // обработчик рисования трека (сравнение с MouseObject)
+    FWorkOrderOpenedAt: TDateTime;
+    FReleaseExitPending: Boolean;
+    FReleaseTimer: TTimer;
+    FReleaseLock: TRectangle;
+    FWorkOrderInitial: TWorkOrderSnapshot;
+    FWorkOrderSaves: TArray<TWorkOrderSave>;
+    FWorkOrderDescriptions: TDictionary<TGUID, String>;
+    FWorkOrderAddedPlants: TDictionary<TGUID, TWorkOrderPoint>;
     FFrameDendro: TFrameDendro;
     FFrameJSON: TFrameJSON;
     FButtonMenu: TPopupMenu; // выпадающее меню кнопки (sbFindZN, sbExportCSV, sSpeedButton36)
     FMenuShade: TRectangle;  // Android: подложка меню кнопки-панели (нажатие мимо - закрыть)
+    FMenuAction: TNotifyEvent;
+    procedure StartWorkOrder;
+    procedure UpdateHistoryButtons(Sender: TObject);
+    procedure ApplyHistoryStep(IsRedo: Boolean);
+    procedure CheckRelease(Sender: TObject);
+    procedure ShowReleaseExpired;
+    procedure ReleaseSaveClick(Sender: TObject);
+    procedure ReleaseCloseClick(Sender: TObject);
+    procedure StoreReleaseMapRecord;
+    procedure ReadReleaseMapRecord;
+    procedure SaveWorkOrder(const MapPath: String);
    // Tag - вид насаждения (10, 11, 12, 14), Mode - режим диалога атрибутов
    // (TMouseTopo.VarSetForm1: 0 - TVarSetDlg, 1 - форма по виду, >1 - код газона)
     procedure DendroSetZnak(Sender: TObject; Tag: Integer; Mode: Byte);
     procedure LawnMenuPopup;
     procedure LawnMenuClick(Sender: TObject);
+    procedure AutoLawn;
+    procedure PlaceLawnNumbers(const Lots: TArray<TLot>; FirstNumber: Int64; Skipped: Integer);
    // группы: Tag 0..4 - знак, контур, установка знака по контуру
     procedure DendroGroup(Sender: TObject; Tag: Integer);
     procedure DendroCreateLine(Sender: TObject);
@@ -100,14 +130,15 @@ type
     function SelectedObjects: TSelectedObjects;
    // карта изменена: пересборка классов, сцена заново
     procedure DendroChanged(Sender: TObject);
+    procedure RestoreTwigs(Recovery: TTwigsCollect);
     procedure SaveMapTo(AskName: Boolean; const AfterSave: TProc = nil);
     function MapModified: Boolean;
     procedure ResetMapModified;
     procedure ConfirmSaveThen(const Next: TProc);
-    procedure ShowButtonMenu(Btn: TControl; const Items: array of String; const Tags: array of Integer);
+    procedure ShowButtonMenu(Btn: TControl; const Items: array of String; const Tags: array of Integer; Action: TNotifyEvent = nil; MinWidth: Single = 220);
     procedure ButtonMenuClick(Sender: TObject);
    // Android: меню кнопки - панель в форме под кнопкой
-    procedure ShowButtonMenuPanel(Btn: TControl; const Items: array of String; const Tags: array of Integer);
+    procedure ShowButtonMenuPanel(Btn: TControl; const Items: array of String; const Tags: array of Integer; Action: TNotifyEvent; MinWidth: Single);
     procedure CloseButtonMenuPanel;
     procedure MenuShadeClick(Sender: TObject);
     procedure MenuPanelItemClick(const Sender: TCustomListBox; const Item: TListBoxItem);
@@ -118,17 +149,22 @@ type
     procedure PointZNLawn(OldNums: Boolean);
     procedure ExportFoto;
     procedure ExportTrack;
+    procedure ExportDXF(CorrectionOnly: Boolean);
+    procedure ImportDXF;
   protected
     FCloseConfirmed: Boolean; // ответ о сохранении перед закрытием получен
     FOpenConfirmed: Boolean;  // ответ о сохранении перед открытием получен
     function SelectDendroZnak(Tag: Integer): Boolean;
     function DendroButtonClick(Sender: TObject): Boolean; override;
-    procedure OpenGmfFileSkia(const LocalPath: string); override;
+    procedure DoShow; override;
+    procedure KeyDown(var Key: Word; var KeyChar: WideChar; Shift: TShiftState); override;
+    procedure OpenGmfFileSkia(const LocalPath: string; SaveInPlace: Boolean = False); override;
     procedure MapOpened(const LocalPath: string; NewMap: Boolean); override;
   public
    // режим TABLET: диалог атрибутов TVarSetDlg1 (SetTexts2), иначе - TVarSetDlg
     Tablet: Boolean;
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
    // несохраненная карта - вопрос о сохранении перед закрытием программы
     function CloseQuery: Boolean; override;
   end;
@@ -140,40 +176,175 @@ implementation
 
 uses Lib, Lines2, UndoColNew, GBFWUndo, newClassBuilder, Writer, newProcs, newSelector, UpdateMessages, VarSetForm, VarSetForm1, VarSetForm2, VarSetForm3
      {$IFDEF MOUSE32}, objMouse32, objMouseDraw32, objTopo32, objDataZnk32, objEditMap32, objAddZas32{$ENDIF}, Collect,
-     StreamSelfTest, DlgGlobalSave, System.IOUtils, System.Generics.Collections, System.Generics.Defaults, FMX.DialogService,
-     newConsts, newProperties, newResource, newBlock, UserObject, LBN, EcDot, EcLot,
-     WpTwigs, FramePropEditor, WpTForm2, EcDot2, TwgDraw;
+     StreamSelfTest, DlgGlobalSave, System.IOUtils, System.Generics.Defaults, FMX.DialogService,
+     newConsts, newProperties, newResource, newBlock, UserObject, LBN, EcDot, ECText,
+     WpTwigs, FramePropEditor, WpTForm2, EcDot2, TwgDraw, GmfReleasePolicy, System.DateUtils, DXFExport, DXFImport, Polygons, System.StrUtils, System.Math, MainFrmMouseObj, AppForms, AppUI;
 
 {$R *.fmx}
 
-// сохранение в выбранную пользователем папку (DlgGlobalSave: Android -
-// Download/подпапка, Windows - Документы/подпапка): путь - в About.Path и
-// About.MyName, затем запись с проверкой записи/чтения (StreamSelfTest): .gmf и
-// копия .gm3; отчет проверки и итог - сообщением (и при успехе, и при ошибке).
-// AskName - «Сохранить как» (можно изменить имя файла)
-// AfterSave - после успешного сохранения (вопрос о сохранении перед закрытием
-// и открытием другой карты): отчет тогда показывается только при ошибке
-procedure TMainFormDendro.SaveMapTo(AskName: Boolean; const AfterSave: TProc = nil);
+const
+ WorkOrderPdfEnabled = False;
+ LawnInputTag = 100;
+ LawnTypes: array[1..5] of String = ('Обыкновенный', 'Луговой, разнотравный', 'Партерный', 'На откосе', 'Иного типа');
+
+function LoadRecoveryTwigs(const FileName: String; Selector: TSelector;
+ out MapVersion: Integer): TTwigsCollect;
+const
+ Signature: array[0..7] of AnsiChar = ('G','M','F','S','A','V','0','1');
+ RecoveryVersion = 1;
+ MaxPrimitiveCount = 10000000;
+var Stream: TBufStream;
+    FileSignature: array[0..7] of AnsiChar;
+    Recovery: TTwigsCollect;
+    Obj: TTwgObject;
+    Count, I, FileRecoveryVersion, OldMapVersion: Integer;
+ //
+ function ReadInteger(const Name: String): Integer;
+ begin
+  if Stream.GetSize - Stream.GetPos < SizeOf(FixedInt) then
+   raise EStreamError.CreateFmt('Неожиданный конец .sav перед полем «%s»', [Name]);
+  Result := Stream.ReadInt32;
+ end;
+ //
+ procedure CheckCount(const Name: String; Value: Integer);
+ begin
+  if (Value < 0) or (Value > MaxPrimitiveCount) then
+   raise EStreamError.CreateFmt('Недопустимое количество %s: %d', [Name, Value]);
+ end;
+//
 begin
- if TwgForm = nil then exit;
- SaveMapPicker(string(TwgForm.About.MyName), AskName,
+ MapVersion := 0;
+ Stream := TBufStream.InitFileStream(AnsiString(FileName), fmOpenRead or fmShareDenyWrite);
+ try
+  Stream.Selector := Selector;
+  if Stream.Read(FileSignature, SizeOf(FileSignature)) <> SizeOf(FileSignature) then
+   raise EStreamError.Create('Заголовок .sav поврежден');
+  if not CompareMem(@FileSignature, @Signature, SizeOf(Signature)) then
+   raise EStreamError.Create('Неверная сигнатура .sav');
+  FileRecoveryVersion := ReadInteger('версия восстановления');
+  if FileRecoveryVersion <> RecoveryVersion then
+   raise EStreamError.CreateFmt('Версия формата восстановления %d не поддерживается', [FileRecoveryVersion]);
+  MapVersion := ReadInteger('версия карты');
+  if (MapVersion < 1) or (MapVersion > newConsts.VerConst) then
+   raise EStreamError.CreateFmt('Версия карты %d не поддерживается', [MapVersion]);
+  //
+  Recovery := TTwigsCollect.Create(Selector);
+  OldMapVersion := newConsts.Version;
+  newConsts.Version := MapVersion;
+  try
+   Count := ReadInteger('линейные примитивы');
+   CheckCount('линейных примитивов', Count);
+   Recovery.TwigsLarge.SetLimit(Count);
+   for I := 0 to Count - 1 do begin
+    Obj := Stream.Get;
+    Recovery.TwigsLarge.Insert(Obj);
+    if not (Obj is TTwig) then
+     raise EStreamError.CreateFmt('Объект %d не является линейным примитивом', [I]);
+   end;
+   //
+   Count := ReadInteger('площадные примитивы');
+   CheckCount('площадных примитивов', Count);
+   Recovery.LotsLarge.SetLimit(Count);
+   for I := 0 to Count - 1 do begin
+    Obj := Stream.Get;
+    Recovery.LotsLarge.Insert(Obj);
+    if not (Obj is TLot) then
+     raise EStreamError.CreateFmt('Объект %d не является площадным примитивом', [I]);
+   end;
+   //
+   Count := ReadInteger('точечные примитивы и подписи');
+   CheckCount('точечных примитивов и подписей', Count);
+   Recovery.PAnyLarge.SetLimit(Count);
+   Recovery.AnyLarge.SetLimit(Count);
+   for I := 0 to Count - 1 do begin
+    Obj := Stream.Get;
+    Recovery.PAnyLarge.Insert(Obj);
+    if not (Obj is TPtr) then
+     raise EStreamError.CreateFmt('Тип примитива %d поврежден', [I]);
+    Obj := Stream.Get;
+    Recovery.AnyLarge.Insert(Obj);
+    if Obj = nil then
+     raise EStreamError.CreateFmt('Примитив %d отсутствует', [I]);
+   end;
+   if Stream.GetPos <> Stream.GetSize then
+    raise EStreamError.CreateFmt('После данных .sav осталось %d лишних байт',
+     [Stream.GetSize - Stream.GetPos]);
+   Recovery.TwigsCount := Recovery.TwigsLarge.Count;
+   Recovery.LotsCount := Recovery.LotsLarge.Count;
+   Recovery.AnyCount := Recovery.AnyLarge.Count;
+   Result := Recovery;
+   Recovery := nil;
+  finally
+   newConsts.Version := OldMapVersion;
+   Recovery.Free;
+  end;
+ finally
+  Stream.Free;
+ end;
+end;
+
+function TwigsStatistics(const Title: String; Twigs: TTwigsCollect): String;
+begin
+ Result := Title + sLineBreak +
+  'Линейных: ' + IntToStr(Twigs.TwigsLarge.Count) + sLineBreak +
+  'Площадных: ' + IntToStr(Twigs.LotsLarge.Count) + sLineBreak +
+  'Точечных и подписей: ' + IntToStr(Twigs.AnyLarge.Count) + sLineBreak +
+  'Всего: ' + IntToStr(Twigs.TwigsLarge.Count + Twigs.LotsLarge.Count + Twigs.AnyLarge.Count);
+end;
+
+// Обычное сохранение локально открытой карты - по ее текущему пути.
+// Для «Сохранить как» и карты из облака используется выбор папки.
+// AfterSave вызывается после успешной записи карты.
+procedure TMainFormDendro.SaveMapTo(AskName: Boolean; const AfterSave: TProc = nil);
+var Map: TForm2;
+    SaveToPath: TProc<string>;
+begin
+ Map := TwgForm;
+ if Map = nil then exit;
+ SaveToPath :=
   procedure(FullPath: string)
   var Log: TStringList;
-      Ok: Boolean;
+      Ok, ReportFailed: Boolean;
+      PreviousPath, PreviousName: AnsiString;
   begin
-   if (FullPath = '') or (TwgForm = nil) then exit;
-   TwgForm.About.Path := AnsiString(IncludeTrailingPathDelimiter(ExtractFileDir(FullPath)));
-   TwgForm.About.MyName := AnsiString(ExtractFileName(FullPath));
+   if (FullPath = '') or (TwgForm <> Map) then exit;
    Log := TStringList.Create;
+   PreviousPath := Map.About.Path;
+   PreviousName := Map.About.MyName;
+   Ok := False;
    try
-    Ok := SaveGmfChecked(TwgForm, FullPath, Log);
-    if Ok then ResetMapModified;
-    if not Ok or not Assigned(AfterSave) then ShowMessage(Log.Text);
+    Map.About.Path := AnsiString(IncludeTrailingPathDelimiter(ExtractFileDir(FullPath)));
+    Map.About.MyName := AnsiString(ExtractFileName(FullPath));
+    StoreReleaseMapRecord;
+    Ok := SaveGmfChecked(Map, FullPath, Log);
+    ReportFailed := False;
+    if Ok then begin
+     ResetMapModified;
+     UpdateMapCaption;
+     if WorkOrderPdfEnabled then
+      try
+       SaveWorkOrder(FullPath);
+      except
+       on E: Exception do begin
+        ReportFailed := True;
+        Log.Add('Карта сохранена. Ошибка записи наряда: ' + E.Message);
+       end;
+      end;
+    end;
+    if not Ok or ReportFailed or not Assigned(AfterSave) then ShowMessage(Log.Text);
    finally
+    if not Ok then begin
+     Map.About.Path := PreviousPath;
+     Map.About.MyName := PreviousName;
+    end;
     Log.Free;
    end;
    if Ok and Assigned(AfterSave) then AfterSave;
-  end);
+  end;
+ if MapSaveInPlace and not AskName then
+  SaveToPath(TPath.Combine(String(Map.About.Path), String(Map.About.MyName)))
+ else
+  SaveMapPicker(String(Map.About.MyName), AskName, SaveToPath);
 end;
 
 // карта изменена: TwgForm.Modified ставят изменение свойств, отменяемые
@@ -209,6 +380,234 @@ begin
   end);
 end;
 
+procedure TMainFormDendro.RestoreTwigs(Recovery: TTwigsCollect);
+var Current: TTwigsCollect;
+    Collection: PCollection;
+    I, J: Integer;
+    B: Byte;
+    Twig: TTwig;
+    Lot: TLot;
+    Point: TPointDot;
+    Font: TEFont;
+procedure SwapCollections(var Left, Right: PCollection);
+begin
+ Collection := Left;
+ Left := Right;
+ Right := Collection;
+end;
+begin
+ if (TwgForm = nil) or (Recovery = nil) then exit;
+ Current := TwgForm.Twigs;
+//
+ if MouseObject <> nil then MouseObject.DisableRecoverySave;
+ MouseObject := nil;
+ if TwgForm.Undo <> nil then TUndo(TwgForm.Undo).Clear;
+ TwgForm.UndoColl.FreeAll;
+ TwgForm.ActiveTwig.FreeAll;
+ TwgForm.ActiveText.FreeAll;
+ TwgForm.ActiveLotZnak.FreeAll;
+ TwgForm.ArcTwigs.DeleteAll;
+ TwgForm.LotActive.DeleteAll;
+ TwgForm.LotTwig.DeleteAll;
+ Current.IndexLarge.DeleteAll;
+//
+ SwapCollections(Current.TwigsLarge, Recovery.TwigsLarge);
+ SwapCollections(Current.LotsLarge, Recovery.LotsLarge);
+ SwapCollections(Current.AnyLarge, Recovery.AnyLarge);
+ SwapCollections(Current.PAnyLarge, Recovery.PAnyLarge);
+ Current.TwigsCount := Current.TwigsLarge.Count;
+ Current.LotsCount := Current.LotsLarge.Count;
+ Current.AnyCount := Current.AnyLarge.Count;
+ Current.TwgForm := TwgForm;
+//
+ for I := 0 to Current.TwigsCount - 1 do
+  TTwig(Current.TwigsLarge[I]).ParentIndex := I;
+ for I := 0 to Current.LotsCount - 1 do
+  TLot(Current.LotsLarge[I]).ParentIndex := I;
+ for I := 0 to Current.AnyCount - 1 do
+  if Current.PAt(I) = Twg_Point then TPointDot(Current.AnyLarge[I]).ParentIndex := I;
+//
+ Selector.Clear;
+ for I := 1 to Current.TwigsCount - 1 do begin
+  Twig := Current.TAt(I);
+  Twig.SetMinMax;
+  for J := 0 to Twig.Coord.Count - 1 do
+   Selector.AddCoord(Twig[J].XDot, Twig[J].YDot);
+ end;
+ for I := 0 to Current.AnyCount - 1 do begin
+  case Current.PAt(I) of
+   Twg_Point: begin
+    Point := Current.AAt(I, B);
+    Selector.AddCoord(Point.XDot, Point.YDot);
+   end;
+   Twg_Font: begin
+    Font := Current.AAt(I, B);
+    Selector.AddCoord(Font.XF, Font.YF);
+   end;
+  end;
+ end;
+ for I := 0 to Current.LotsCount - 1 do begin
+  Lot := Current.LAt(I);
+  Lot.SetMinMax(Current);
+ end;
+ Selector.UpdateRects(True);
+ //
+ if MouseObject <> nil then MouseObject.DisableRecoverySave;
+ MouseObject := nil;
+ TwgForm.Modified := True;
+end;
+
+procedure TMainFormDendro.btnRestClick(Sender: TObject);
+var MapName, SavFile, Dir, MessageText: String;
+    Recovery: TTwigsCollect;
+    SavMapVersion: Integer;
+begin
+ if (TwgForm = nil) or (TwgForm.Twigs = nil) then exit;
+ MapName := ExtractFileName(String(TwgForm.About.MyName));
+ if MapName = '' then begin
+  TDialogService.ShowMessage('У текущей карты нет имени файла');
+  exit;
+ end;
+ Dir := String(TwgForm.About.Path);
+ if Dir = '' then Dir := TPath.GetDocumentsPath;
+ SavFile := TPath.Combine(Dir, ChangeFileExt(MapName, '.sav'));
+ if not TFile.Exists(SavFile) then begin
+  TDialogService.ShowMessage('Файл восстановления не найден:' + sLineBreak + SavFile);
+  exit;
+ end;
+ //
+ Recovery := nil;
+ try
+  Recovery := LoadRecoveryTwigs(SavFile, Selector, SavMapVersion);
+ except
+  on E: Exception do begin
+   TDialogService.ShowMessage('Файл восстановления не прочитан:' + sLineBreak + E.Message);
+   exit;
+  end;
+ end;
+ //
+ try
+  MessageText := TwigsStatistics('Текущая карта', TwgForm.Twigs) +
+   sLineBreak + sLineBreak + TwigsStatistics('Файл восстановления', Recovery) +
+   sLineBreak + 'Версия карты: ' + IntToStr(SavMapVersion) +
+   sLineBreak + 'Дата файла: ' + FormatDateTime('dd.mm.yyyy hh:nn:ss', TFile.GetLastWriteTime(SavFile)) +
+   sLineBreak + 'Размер файла: ' + FormatFloat('0.0', TFile.GetSize(SavFile) / 1024) + ' КБ' +
+   sLineBreak + sLineBreak + 'Восстановить примитивы из .sav?';
+  TDialogService.MessageDialog(MessageText, TMsgDlgType.mtConfirmation,
+   [TMsgDlgBtn.mbOK, TMsgDlgBtn.mbCancel], TMsgDlgBtn.mbCancel, 0,
+   procedure(const AResult: TModalResult)
+   begin
+    try
+     if AResult = mrOK then begin
+      RestoreTwigs(Recovery);
+      btnPaintClick(nil);
+{$IFDEF DEBUG}
+      if TwgForm.Undo <> nil then TUndo(TwgForm.Undo).Trace('map.restored');
+{$ENDIF}
+      TDialogService.ShowMessage('Примитивы восстановлены из:' + sLineBreak + SavFile);
+     end;
+    except
+     on E: Exception do
+      TDialogService.ShowMessage('Ошибка восстановления:' + sLineBreak + E.Message);
+    end;
+    FreeAndNil(Recovery);
+   end);
+ except
+  Recovery.Free;
+  raise;
+ end;
+end;
+
+procedure TMainFormDendro.DoShow;
+begin
+ inherited;
+ if FReleaseTimer = nil then begin
+  GmfReleaseInitialize(AppVersion, TTimeZone.Local.ToUniversalTime(Now));
+  FReleaseTimer := TTimer.Create(Self);
+  FReleaseTimer.Interval := 30000;
+  FReleaseTimer.OnTimer := CheckRelease;
+  FReleaseTimer.Enabled := True;
+ end;
+ CheckRelease(nil);
+end;
+
+procedure TMainFormDendro.CheckRelease(Sender: TObject);
+begin
+ if FReleaseExitPending or DialogOpen then exit;
+ if (Screen.ActiveForm <> nil) and (Screen.ActiveForm <> Self) then exit;
+ if not GmfReleaseExpired(TTimeZone.Local.ToUniversalTime(Now)) then exit;
+ FReleaseExitPending := True;
+ FReleaseTimer.Enabled := False;
+ TThread.ForceQueue(nil, ShowReleaseExpired);
+end;
+
+procedure TMainFormDendro.ShowReleaseExpired;
+var Panel: TRectangle;
+    Notice: TLabel;
+    Buttons: TLayout;
+    SaveButton, CloseButton: TButton;
+begin
+ Focused := nil;
+ FReleaseLock := TRectangle.Create(Self);
+ FReleaseLock.Stored := False;
+ FReleaseLock.Parent := Self;
+ FReleaseLock.Align := TAlignLayout.Contents;
+ FReleaseLock.Fill.Color := $CC202020;
+ FReleaseLock.Stroke.Kind := TBrushKind.None;
+ FReleaseLock.HitTest := True;
+ Panel := TRectangle.Create(FReleaseLock);
+ Panel.Parent := FReleaseLock;
+ Panel.Align := TAlignLayout.Center;
+ Panel.Width := Min(460, ClientWidth - 16);
+ Panel.Height := Min(200, ClientHeight - 16);
+ Panel.Fill.Color := TAlphaColors.White;
+ Panel.Stroke.Kind := TBrushKind.None;
+ Panel.Padding.Rect := TRectF.Create(12, 12, 12, 12);
+ Notice := TLabel.Create(Panel);
+ Notice.Parent := Panel;
+ Notice.Align := TAlignLayout.Client;
+ Notice.TextSettings.WordWrap := True;
+ Notice.Text := GmfReleaseExpiredMessage;
+ Buttons := TLayout.Create(Panel);
+ Buttons.Parent := Panel;
+ Buttons.Align := TAlignLayout.Bottom;
+ Buttons.Height := 42;
+ CloseButton := TButton.Create(Buttons);
+ CloseButton.Parent := Buttons;
+ CloseButton.Align := TAlignLayout.Right;
+ CloseButton.Width := 130;
+ CloseButton.Text := 'Закрыть';
+ CloseButton.OnClick := ReleaseCloseClick;
+ SaveButton := TButton.Create(Buttons);
+ SaveButton.Parent := Buttons;
+ SaveButton.Align := TAlignLayout.Client;
+ SaveButton.Margins.Right := 8;
+ SaveButton.Text := 'Сохранить и закрыть';
+ SaveButton.Visible := TwgForm <> nil;
+ SaveButton.OnClick := ReleaseSaveClick;
+ FReleaseLock.BringToFront;
+end;
+
+procedure TMainFormDendro.ReleaseSaveClick(Sender: TObject);
+begin
+ SaveMapTo(False, procedure begin Close; end);
+end;
+
+procedure TMainFormDendro.ReleaseCloseClick(Sender: TObject);
+begin
+ Close;
+end;
+
+procedure TMainFormDendro.KeyDown(var Key: Word; var KeyChar: WideChar; Shift: TShiftState);
+begin
+ if FReleaseExitPending and not DialogOpen then begin
+  Key := 0;
+  KeyChar := #0;
+  exit;
+ end;
+ inherited;
+end;
+
 // закрытие программы: несохраненная карта - вопрос; закрытие - после ответа
 // (диалог на Android не модальный), повторный Close уже без вопроса
 function TMainFormDendro.CloseQuery: Boolean;
@@ -230,9 +629,11 @@ end;
 
 // открытие другой карты: несохраненная текущая - вопрос; открытая карта -
 // без изменений
-procedure TMainFormDendro.OpenGmfFileSkia(const LocalPath: string);
+procedure TMainFormDendro.OpenGmfFileSkia(const LocalPath: string; SaveInPlace: Boolean);
 var Path: string;
 begin
+ CheckRelease(nil);
+ if FReleaseExitPending or GmfReleaseExpired(TTimeZone.Local.ToUniversalTime(Now)) then exit;
  if not FOpenConfirmed and MapModified then begin
   Path := LocalPath;
   ConfirmSaveThen(
@@ -240,7 +641,7 @@ begin
    begin
     FOpenConfirmed := True;
     try
-     OpenGmfFileSkia(Path);
+     OpenGmfFileSkia(Path, SaveInPlace);
     finally
      FOpenConfirmed := False;
     end;
@@ -251,15 +652,125 @@ begin
 end;
 
 // новая карта прочитана (фоновое чтение) - изменений нет
+procedure TMainFormDendro.StoreReleaseMapRecord;
+var Twig: TTwig;
+    Key, Value: AnsiString;
+begin
+ Key := GmfReleaseMapKey;
+ Value := GmfReleaseMapRecord;
+ if (Key = '') or (Value = '') or (TwgForm.Twigs.TwigsCount = 0) then exit;
+ Twig := TwgForm.Twigs.TAt(0);
+ if Twig.Properties = nil then Twig.Properties := TProperties.Create;
+ Twig.Properties.AddProperty(Key, Value);
+end;
+
+procedure TMainFormDendro.ReadReleaseMapRecord;
+var Twig: TTwig;
+    Key: AnsiString;
+begin
+ Key := GmfReleaseMapKey;
+ if (Key = '') or (TwgForm.Twigs.TwigsCount = 0) then exit;
+ Twig := TwgForm.Twigs.TAt(0);
+ if Twig.Properties = nil then exit;
+ GmfReleaseReadMapRecord(Twig.Properties.GetStringValueDef(Key, ''), TTimeZone.Local.ToUniversalTime(Now));
+ CheckRelease(nil);
+end;
+
 procedure TMainFormDendro.MapOpened(const LocalPath: string; NewMap: Boolean);
 begin
  inherited;
- if NewMap then ResetMapModified;
+ if (TwgForm <> nil) and (TwgForm.Undo <> nil) then begin
+  TUndo(TwgForm.Undo).OnHistoryChanged := UpdateHistoryButtons;
+  UpdateHistoryButtons(TwgForm.Undo);
+ end else UpdateHistoryButtons(nil);
+{$IFDEF DEBUG}
+ if (TwgForm <> nil) and (TwgForm.Undo <> nil) then TUndo(TwgForm.Undo).Trace('map.opened', nil, 'path=' + LocalPath);
+{$ENDIF}
+ if NewMap then begin
+  ReadReleaseMapRecord;
+  ResetMapModified;
+  if WorkOrderPdfEnabled then StartWorkOrder;
+ end;
+end;
+
+procedure TMainFormDendro.UpdateHistoryButtons(Sender: TObject);
+var UndoSteps, RedoSteps: Integer;
+begin
+ UndoSteps := 0;
+ RedoSteps := 0;
+ if Sender is TUndo then begin
+  UndoSteps := TUndo(Sender).UndoStepCount;
+  RedoSteps := TUndo(Sender).RedoColl.Count;
+ end;
+ btnUndo.Text := IntToStr(UndoSteps);
+ btnRedo.Text := IntToStr(RedoSteps);
+end;
+
+procedure TMainFormDendro.btnUndoClick(Sender: TObject);
+begin
+ ApplyHistoryStep(False);
+end;
+
+procedure TMainFormDendro.btnRedoClick(Sender: TObject);
+begin
+ ApplyHistoryStep(True);
+end;
+
+procedure TMainFormDendro.ApplyHistoryStep(IsRedo: Boolean);
+var History: TUndo;
+    ActionName: String;
+    Available: Integer;
+procedure Apply;
+begin
+ if IsRedo then History.Redo else History.Undo;
+end;
+begin
+ if (TwgForm = nil) or (TwgForm.Undo = nil) then exit;
+ History := TUndo(TwgForm.Undo);
+ if IsRedo then begin
+  ActionName := 'Redo';
+  Available := History.RedoColl.Count;
+  if not TUndo.RedoSupported then begin
+   Apply;
+   PanelHint.Text := 'Redo пока отключён';
+   exit;
+  end;
+ end else begin
+  ActionName := 'Undo';
+  Available := History.Count;
+ end;
+ if History.Locked or History.TransActionStarted then begin
+  History.Trace(LowerCase(ActionName) + '.ui.blocked', History.Last, 'history locked or transaction open');
+  PanelHint.Text := 'Завершите текущую операцию перед ' + ActionName;
+  exit;
+ end;
+ if Available = 0 then begin
+  Apply;
+  PanelHint.Text := 'Нет операций для ' + ActionName;
+  exit;
+ end;
+// Снять выделение перед заменой примитивов истории.
+ btnEscClick(btnEsc);
+ MouseObject := nil;
+ try
+  Apply;
+ finally
+  RefreshMapAfterHistory;
+ end;
 end;
 
 procedure TMainFormDendro.btnFitClick(Sender: TObject);
 begin
- SkPainterDblClick(Sender);
+ FitView;
+end;
+
+procedure TMainFormDendro.btnPaintClick(Sender: TObject);
+begin
+ inherited;
+ if FTwgForm <> nil then begin
+  ClassReBuildIndex := True;
+  FTwgForm.ClassBuildII;
+ end;
 end;
 
 procedure TMainFormDendro.btnSaveAsClick(Sender: TObject);
@@ -273,9 +784,63 @@ begin
 end;
 
 
+procedure TMainFormDendro.StartWorkOrder;
+begin
+ FWorkOrderOpenedAt := Now;
+ FWorkOrderInitial := TWorkOrderSnapshot.Capture(TwgForm);
+ FWorkOrderSaves := nil;
+ if FWorkOrderDescriptions = nil then
+  FWorkOrderDescriptions := TDictionary<TGUID, String>.Create
+ else FWorkOrderDescriptions.Clear;
+ if FWorkOrderAddedPlants = nil then
+  FWorkOrderAddedPlants := TDictionary<TGUID, TWorkOrderPoint>.Create
+ else FWorkOrderAddedPlants.Clear;
+end;
+
+procedure TMainFormDendro.SaveWorkOrder(const MapPath: String);
+var
+ Current: TWorkOrderSnapshot;
+ Saved: TWorkOrderSave;
+ ReportPath: String;
+begin
+ if FWorkOrderOpenedAt = 0 then exit;
+ Current := TWorkOrderSnapshot.Capture(TwgForm);
+ Saved := TWorkOrderSave.Compare(FWorkOrderInitial, Current,
+  FWorkOrderDescriptions, FWorkOrderAddedPlants, Now);
+ FWorkOrderSaves := FWorkOrderSaves + [Saved];
+ ReportPath := ChangeFileExt(MapPath, '') + '_наряд_' +
+  FormatDateTime('yyyymmdd_hhnnss_zzz', FWorkOrderOpenedAt) + '.pdf';
+ WriteWorkOrder(ReportPath, ExtractFileName(MapPath), FWorkOrderOpenedAt,
+  FWorkOrderInitial.Counts, FWorkOrderSaves);
+end;
+
+destructor TMainFormDendro.Destroy;
+begin
+{$IFDEF DEBUG}
+ try
+  WriteUndoLog('[UNDO] event=session.end');
+ except
+ end;
+{$ENDIF}
+ FWorkOrderAddedPlants.Free;
+ FWorkOrderDescriptions.Free;
+ inherited;
+end;
+
 constructor TMainFormDendro.Create(AOwner: TComponent);
 begin
+{$IFDEF DEBUG}
+ try
+  StartUndoLog;
+ except
+  on E: Exception do WriteIn(['Undo log init failed:', E.Message]);
+ end;
+{$ENDIF}
  inherited;
+{$IF not Defined(DEBUG) and not Defined(ANDROID)}
+// pnlHistory.Visible := False;
+{$ENDIF}
+ if not TUndo.RedoSupported then btnRedo.Hint := 'Повтор отменённого изменения пока отключён';
 // Tablet := GReadInteger(AnsiString(Name + '_Tablet'), 1) = 1;
  Tablet := True;
  FGroupTag := -1;
@@ -311,10 +876,11 @@ begin
            (Sender = sbCancel) or
            (Sender = sbOrderProperties) or (Sender = sbAutoDT) or (Sender = sbAutoZN) or (Sender = sbFLKZN) or
            (Sender = sbAttrZN) or (Sender = sbFindZN) or (Sender = sbExportCSV) or (Sender = sSpeedButton36) or
-           (Sender = sbStatDelete) or (Sender = sbStatRestore) or (Sender = sbTrack);
+           (Sender = sbStatDelete) or (Sender = sbStatRestore) or (Sender = sbTrack) or (Sender = sbAutoLawn);
  if not Result then exit;
 // операции ЗН и актуализация
  if Sender = sbTrack then DendroTrack(Sender) else
+ if Sender = sbAutoLawn then AutoLawn else
  if Sender = sbOrderProperties then OrderProperties else
  if Sender = sbAutoDT then AutoProps else
  if Sender = sbAutoZN then ImportTrees else
@@ -323,7 +889,7 @@ begin
   DendroChanged(nil);
  end else
  if Sender = sbFindZN then ShowButtonMenu(sbFindZN, ['Растений без газонов', 'Дубликатов растений'], [1, 2]) else
- if Sender = sbExportCSV then ShowButtonMenu(sbExportCSV, ['Импорт перечетки', 'Экспорт перечетки', '-', 'Экспорт фотофиксации', 'Экспорт трека'], [11, 12, 0, 13, 14]) else
+ if Sender = sbExportCSV then ShowButtonMenu(sbExportCSV, ['Импорт перечетки', 'Экспорт перечетки', '-', 'Экспорт фотофиксации', 'Экспорт трека', 'Экспорт DXF', 'Экспорт DXF full', 'Импорт DXF'], [11, 12, 0, 13, 14, 15, 16, 17]) else
  if Sender = sSpeedButton36 then ShowButtonMenu(sSpeedButton36, ['Из точечных', 'Из пространственных'], [21, -22]) else
  if (Sender = sbStatDelete) or (Sender = sbStatRestore) then StatDelete(Sender = sbStatRestore) else
  if (Sender = sbSetD) or (Sender = sbSetE) or (Sender = sbSetK) or (Sender = sbNumUCH) then
@@ -567,47 +1133,215 @@ end;
 // меню номера участка газона (pmLawn): «Ввод» и, в режиме TABLET, коды
 // «тип + состояние» - номер = код, десятки - тип, единицы - состояние
 procedure TMainFormDendro.LawnMenuPopup;
-const LawnTypes: array[1..5] of String = ('Обыкновенный', 'Луговой', 'Партерный', 'На откосе', 'Иного типа');
-      LawnStates: array[1..3] of String = ('Хорошее', 'Удовлетворительное', 'Неудовлетворительное');
-var T, St: Integer;
-    MI: TMenuItem;
-    P: TPointF;
-procedure AddItem(const AText: String; ATag: Integer);
+const LawnStates: array[1..3] of String = ('Хорошее', 'Удовлетворительное', 'Неудовлетворительное');
+var T, St, I: Integer;
+    Items: TArray<String>;
+    Tags: TArray<Integer>;
 begin
- MI := TMenuItem.Create(FLawnMenu);
- MI.Text := AText;
- MI.Tag := ATag;
- MI.OnClick := LawnMenuClick;
- FLawnMenu.AddObject(MI);
-end;
-begin
- if FLawnMenu = nil then begin
-  FLawnMenu := TPopupMenu.Create(Self);
-  FLawnMenu.Parent := Self;
-  AddItem('Ввод', 0);
-  for T := 1 to 5 do
-   for St := 1 to 3 do
-    AddItem(Format('%d. %s + %s', [T * 10 + St, LawnTypes[T], LawnStates[St]]), T * 10 + St);
+ Items := ['Ввод'];
+ Tags := [LawnInputTag];
+ if Tablet then begin
+  SetLength(Items, 1 + Length(LawnTypes) * Length(LawnStates));
+  SetLength(Tags, Length(Items));
+  I := 1;
+  for T := Low(LawnTypes) to High(LawnTypes) do
+   for St := Low(LawnStates) to High(LawnStates) do begin
+    Tags[I] := T * 10 + St;
+    Items[I] := Format('%d. %s + %s', [Tags[I], LawnTypes[T], LawnStates[St]]);
+    Inc(I);
+   end;
  end;
-// коды - только в режиме TABLET (PMLawnPopup старой программы)
- for T := 0 to FLawnMenu.ItemsCount - 1 do
-  FLawnMenu.Items[T].Visible := (FLawnMenu.Items[T].Tag = 0) or Tablet;
- P := sbNumUchDropDown.LocalToScreen(PointF(0, sbNumUchDropDown.Height));
- FLawnMenu.Popup(P.X, P.Y);
+ if Tablet then ShowButtonMenu(sbNumUchDropDown, Items, Tags, LawnMenuClick, 380)
+ else ShowButtonMenu(sbNumUchDropDown, Items, Tags, LawnMenuClick);
 end;
 
 procedure TMainFormDendro.LawnMenuClick(Sender: TObject);
 var Code: Integer;
 begin
  Code := TComponent(Sender).Tag;
- if Code = 0 then DendroSetZnak(sbNumUCH, 14, Ord(Tablet)) else
+ if Code = LawnInputTag then DendroSetZnak(sbNumUCH, 14, Ord(Tablet)) else
                   DendroSetZnak(sbNumUCH, 14, Code);
 end;
 
 
+procedure TMainFormDendro.AutoLawn;
+const LawnSign = 201;
+var I, MaxNum, Skipped: Integer;
+    B: Byte;
+    Map: TForm2;
+    LawnGroup, Layer: TResource;
+    Lot: TLot;
+    Mark: TPointDot;
+    Marks: TList<TPointDot>;
+    Lawns: TList<TLot>;
+    Occupied: TDictionary<TLot, TArray<TPointDot>>;
+    Matches: TArray<TPointDot>;
+    FreeLots: TArray<TLot>;
+ //
+ function LawnNumber(Point: TPointDot): Integer;
+ begin
+  if (Point.TextManager <> nil) and TryStrToInt(Trim(String(Point.TextManager.AttrValue('№УУ'))), Result) and (Result > 0) then exit;
+  if not TryStrToInt(Trim(String(Point.GetProperty('*№Участка'))), Result) or (Result < 0) then Result := 0;
+ end;
+//
+begin
+ Map := TwgForm;
+ if (Map = nil) or (Selector = nil) or (Map.LayerTable = nil) or (Map.MkLib = nil) or (Map.MkLib.PSLib = nil) then exit;
+ LawnGroup := Map.LayerTable.LayerName['Газоны=lawn'];
+ if LawnGroup = nil then LawnGroup := Map.LayerTable.SearchLayer(1800);
+ if LawnGroup = nil then begin
+  FMX.Dialogs.ShowMessage('Не найдена группа слоёв «Газоны=lawn»');
+  exit;
+ end;
+ MaxNum := 0;
+ Marks := TList<TPointDot>.Create;
+ Lawns := TList<TLot>.Create;
+ Occupied := TDictionary<TLot, TArray<TPointDot>>.Create;
+ try
+  for I := 0 to Map.Twigs.AnyCount - 1 do begin
+   Mark := Map.Twigs.AAt(I, B);
+   if (B = TWG_Point) and (Mark <> nil) and (Mark.GetZnak = LawnSign) and (Mark.GetProperty('#Статус') <> 'Удаление') then Marks.Add(Mark);
+  end;
+  for I := 0 to Map.Twigs.LotsCount - 1 do begin
+   Lot := Map.Twigs.LAt(I);
+   if (Lot.TypeLot <> 2) or (Lot.ClassHandle = nil) or (Lot.Coord.Count = 0) then continue;
+   Layer := Lot.ClassHandle;
+   while (Layer <> nil) and (Layer <> LawnGroup) do Layer := Layer.Parent;
+   if Layer = nil then continue;
+   Lawns.Add(Lot);
+   if Marks.Count = 0 then continue;
+   Matches := nil;
+   try
+    Lot.InsClipDotsParall(Map.Twigs);
+    if Lot.Points.Count < 3 then continue;
+    for Mark in Marks do begin
+     if (Mark.XDot < Lot.XMin) or (Mark.XDot > Lot.XMax) or (Mark.YDot < Lot.YMin) or (Mark.YDot > Lot.YMax) then continue;
+     if Point_Inside_Polygon(Mark.XDot, Mark.YDot, Lot.Points) > 0 then begin
+      Matches := Matches + [Mark];
+      MaxNum := Max(MaxNum, LawnNumber(Mark));
+     end;
+    end;
+   finally
+    FreeAndNil(Lot.Points);
+   end;
+   if Length(Matches) > 0 then Occupied.Add(Lot, Matches);
+  end;
+  Skipped := Occupied.Count;
+  for I := Lawns.Count - 1 downto 0 do
+   if Occupied.ContainsKey(Lawns[I]) then Lawns.Delete(I);
+  FreeLots := Lawns.ToArray;
+ finally
+  Occupied.Free;
+  Lawns.Free;
+  Marks.Free;
+ end;
+ if Skipped = 0 then begin
+  PlaceLawnNumbers(FreeLots, 0, 0);
+  exit;
+ end;
+ TDialogService.MessageDialog('Найдены номера газонов в контурах. Максимальный номер = ' + IntToStr(MaxNum) + '. Выполнить расстановку?', TMsgDlgType.mtConfirmation, [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo], TMsgDlgBtn.mbNo, 0,
+  procedure(const AResult: TModalResult)
+  begin
+   if (AResult = mrYes) and (TwgForm = Map) then PlaceLawnNumbers(FreeLots, Int64(MaxNum) + 1, Skipped);
+  end);
+end;
+
+procedure TMainFormDendro.PlaceLawnNumbers(const Lots: TArray<TLot>; FirstNumber: Int64; Skipped: Integer);
+const LawnSign = 201;
+      LawnState = 2;
+var SignIndex, TypeIndex, Added: Integer;
+    Lot: TLot;
+    Center: TDot;
+    PD: TPointDot;
+    Sign: TPoint_Sign;
+    UndoItem: TPrimUndo;
+    Number: AnsiString;
+ //
+ function FindLawnType(const Value: AnsiString): Integer;
+ var N, P: Integer;
+     Name: String;
+ begin
+  Name := Trim(String(Value));
+  P := Pos('[', Name);
+  if P > 0 then Name := Trim(Copy(Name, 1, P - 1));
+  for N := Low(LawnTypes) to High(LawnTypes) do
+   if SameText(Name, LawnTypes[N]) then exit(N);
+  if MatchText(Name, ['Луговой', 'Луговые', 'Луговые, разнотравные', 'meadow_grass']) then exit(2);
+  if SameText(Name, 'Обыкновенные') then exit(1);
+  if SameText(Name, 'Партерные') then exit(3);
+  if SameText(Name, 'Газоны на откосах') then exit(4);
+  Result := 0;
+ end;
+ //
+begin
+ SignIndex := SearchThis(TwgForm.MkLib.PSLib, LawnSign);
+ if SignIndex = -1 then begin
+  FMX.Dialogs.ShowMessage('Не найден условный знак 201');
+  exit;
+ end;
+ Sign := TwgForm.MkLib.PSLib[SignIndex];
+ Center := TDot.Create(0, 0, 0);
+ UndoItem := nil;
+ Added := 0;
+ try
+  for Lot in Lots do begin
+   try
+    Lot.InsClipDotsParall(TwgForm.Twigs);
+    if (Lot.Points.Count < 3) or not Lot.GetPointIn(Center, TwgForm.Twigs) then begin
+     Inc(Skipped);
+     continue;
+    end;
+   finally
+    FreeAndNil(Lot.Points);
+   end;
+   TypeIndex := FindLawnType(Lot.GetProperty('*Тип газона'));
+   if TypeIndex = 0 then TypeIndex := FindLawnType(Lot.ClassHandle.RecString);
+   if TypeIndex = 0 then TypeIndex := High(LawnTypes);
+   if FirstNumber > 0 then Number := AnsiString(IntToStr(FirstNumber + Added))
+   else Number := AnsiString(IntToStr(TypeIndex * 10 + LawnState));
+   PD := TPointDot.CreateTaheo(Lot.ClassHandle, -1, '', Center.XDot, Center.YDot, ZNull);
+   try
+    PD.Selector := Selector;
+    PD.SetProperty('Знак', '201');
+    PD.SetProperty('*Тип (ОГХ)', 'Газоны_МГГТ');
+    PD.SetProperty('*Тип газона', AnsiString(LawnTypes[TypeIndex]));
+    PD.SetProperty('*Состояние газона', 'Удовлетворительное');
+    PD.SetProperty('*№Участка', Number);
+    PD.CreateTextManager(Sign);
+    if (PD.TextManager = nil) or not PD.TextManager.SetAttrValue('№УУ', Number) then begin
+     FMX.Dialogs.ShowMessage('У знака 201 отсутствует атрибут «№УУ»');
+     exit;
+    end;
+    BuildPoint1(Selector, TwgForm.LayerTable, TwgForm.Twigs, PD);
+    if not UpdateMessage.AddPrim(PD) then begin
+     Inc(Skipped);
+     continue;
+    end;
+    if UndoItem = nil then begin
+     UndoItem := TPrimUndo.Create(TwgForm, LU_AddPrim, 'Номера газонов');
+     TUndo(TwgForm.Undo).AddUndoItem(UndoItem);
+    end;
+    UndoItem.AddModifiedPrim(PD);
+    TwgForm.Twigs.Insert(TWG_Point, PD);
+    PD := nil;
+    Inc(Added);
+   finally
+    PD.Free;
+   end;
+  end;
+ finally
+  Center.Free;
+  if Added > 0 then begin
+   Selector.UpdateImage(usmAdd);
+   DendroChanged(nil);
+  end;
+ end;
+ FMX.Dialogs.ShowMessage(Format('Знаков газонов добавлено: %d. Пропущено: %d.', [Added, Skipped]));
+end;
+
 // группа (TMasterDendro.sbSetDClick, Tag 0..4): знак группы; с cbOnlyAttr -
-// сразу установка знака, иначе - рисование контура (живая изгородь - линия,
-// остальные - полигон), знак - по завершении контура (DendroCreateLine)
+// сразу установка знака, иначе - рисование контура (группа кустарников -
+// полигон, остальные - линия), знак - по завершении контура (DendroCreateLine)
 procedure TMainFormDendro.DendroGroup(Sender: TObject; Tag: Integer);
 var I: Integer;
 begin
@@ -622,8 +1356,7 @@ begin
 // кнопки инструментов рисования отжимаются
  for I := 0 to ComponentCount - 1 do
   if (Components[I] is TSpeedButton) and (TSpeedButton(Components[I]).GroupName = 'PaintTools') then TSpeedButton(Components[I]).IsPressed := False;
- //if Tag = 2 then Selector.LOperation := sysDrawLine else Selector.LOperation := sysDrawPoly;
- Selector.LOperation := sysDrawLine;
+ if Sender = sbGC then Selector.LOperation := sysDrawPoly else Selector.LOperation := sysDrawLine;
  MouseObject := TMousePainter.Create(TwgForm, nil);
  MouseObject.OnAddPrim := UpdateMessage.AddPrim;
  MouseObject.OnModifiedPrim := UpdateMessage.ModifiedPrim;
@@ -840,13 +1573,14 @@ end;
 // выпадающее меню под кнопкой (pmFind, pmCSV, pmAttr старой программы); Tag
 // пункта < 0 - пункт недоступен (не перенесен), 0 - разделитель. Меню каждый
 // раз создается заново
-procedure TMainFormDendro.ShowButtonMenu(Btn: TControl; const Items: array of String; const Tags: array of Integer);
+procedure TMainFormDendro.ShowButtonMenu(Btn: TControl; const Items: array of String; const Tags: array of Integer; Action: TNotifyEvent; MinWidth: Single);
 var I: Integer;
     MI: TMenuItem;
     P: TPointF;
 begin
+ if not Assigned(Action) then Action := ButtonMenuClick;
 {$IFDEF ANDROID}
- ShowButtonMenuPanel(Btn, Items, Tags);
+ ShowButtonMenuPanel(Btn, Items, Tags, Action, MinWidth);
  exit;
 {$ENDIF}
  FreeAndNil(FButtonMenu);
@@ -857,7 +1591,7 @@ begin
   MI.Text := Items[I];
   MI.Tag := Tags[I];
   MI.Enabled := Tags[I] >= 0;
-  if Tags[I] > 0 then MI.OnClick := ButtonMenuClick;
+  if Tags[I] > 0 then MI.OnClick := Action;
   FButtonMenu.AddObject(MI);
  end;
  P := Btn.LocalToScreen(PointF(0, Btn.Height));
@@ -868,7 +1602,7 @@ end;
 // смещается (как у TPopup списка слоев), и меню оказывалось не под кнопкой.
 // Панель - в самой форме, поверх прозрачной подложки на всю форму; пункт - как
 // TMenuItem (Tag < 0 - недоступен, 0 - разделитель)
-procedure TMainFormDendro.ShowButtonMenuPanel(Btn: TControl; const Items: array of String; const Tags: array of Integer);
+procedure TMainFormDendro.ShowButtonMenuPanel(Btn: TControl; const Items: array of String; const Tags: array of Integer; Action: TNotifyEvent; MinWidth: Single);
 const RowH = 36;
       SepH = 7;
 var I: Integer;
@@ -876,9 +1610,10 @@ var I: Integer;
     LB: TListBox;
     It: TListBoxItem;
     P: TPointF;
-    W, H: Single;
+    W, H, Above, Below: Single;
 begin
  CloseButtonMenuPanel;
+ FMenuAction := Action;
  FMenuShade := TRectangle.Create(Self);
  FMenuShade.Stored := False;
  FMenuShade.Parent := Self;
@@ -895,9 +1630,7 @@ begin
  LB := TListBox.Create(Panel);
  LB.Parent := Panel;
  LB.Align := TAlignLayout.Client;
- LB.ShowScrollBars := False;
  LB.OnItemClick := MenuPanelItemClick;
- H := 2;
  for I := 0 to High(Items) do begin
   It := TListBoxItem.Create(LB);
   It.Parent := LB;
@@ -910,18 +1643,29 @@ begin
    It.Height := RowH;
    It.Enabled := Tags[I] > 0;
   end;
+ end;
+{$IFDEF ANDROID}
+ if (Btn = sbNumUchDropDown) or (Btn = sSpeedButton36) or (Btn = sbExportCSV) then UISetRule(LB, 'ui:android:font-3');
+{$ENDIF}
+ H := Panel.Padding.Top + Panel.Padding.Bottom;
+ for I := 0 to LB.Count - 1 do begin
+  It := LB.ListItems[I];
+  It.ApplyStyleLookup;
+  if It.Tag = 0 then It.Height := SepH;
   H := H + It.Height;
  end;
- W := Btn.Width;
- if W < 220 then W := 220;
- if W > ClientWidth then W := ClientWidth;
+ W := Min(ClientWidth, Max(Btn.Width, MinWidth));
  P := Btn.LocalToAbsolute(PointF(0, Btn.Height));
- if P.X + W > ClientWidth then P.X := ClientWidth - W;
- if P.X < 0 then P.X := 0;
-// снизу не помещается - над кнопкой
- if P.Y + H > ClientHeight then begin
-  P.Y := Btn.LocalToAbsolute(PointF(0, 0)).Y - H;
-  if P.Y < 0 then P.Y := 0;
+ P.X := EnsureRange(P.X, 0, ClientWidth - W);
+ Above := EnsureRange(Btn.LocalToAbsolute(PointF(0, 0)).Y, 0, ClientHeight);
+ Below := Max(0, ClientHeight - P.Y);
+ if (Below < H) and (Above > Below) then begin
+  LB.ShowScrollBars := H > Above;
+  H := Min(H, Above);
+  P.Y := Above - H;
+ end else begin
+  LB.ShowScrollBars := H > Below;
+  H := Min(H, Below);
  end;
  Panel.SetBounds(P.X, P.Y, W, H);
  FMenuShade.BringToFront;
@@ -931,6 +1675,7 @@ end;
 procedure TMainFormDendro.CloseButtonMenuPanel;
 begin
  FreeAndNil(FMenuShade);
+ FMenuAction := nil;
 end;
 
 procedure TMainFormDendro.MenuShadeClick(Sender: TObject);
@@ -942,7 +1687,7 @@ procedure TMainFormDendro.MenuPanelItemClick(const Sender: TCustomListBox; const
 begin
  if (Item = nil) or (Item.Tag <= 0) then exit;
  TThread.ForceQueue(nil, procedure begin CloseButtonMenuPanel; end);
- ButtonMenuClick(Item);
+ if Assigned(FMenuAction) then FMenuAction(Item);
 end;
 
 procedure TMainFormDendro.ButtonMenuClick(Sender: TObject);
@@ -971,6 +1716,9 @@ begin
   12: JSONFrame.ExecuteImportExport(SelectedObjects, TwgForm, False);
   13: ExportFoto;
   14: ExportTrack;
+  15: ExportDXF(True);
+  16: ExportDXF(False);
+  17: ImportDXF;
  // атрибуты газонов из точечных: нумерация - по новой технологии или старой
   21: TDialogService.MessageDialog('Принять по новой технологии нумерации?', TMsgDlgType.mtConfirmation,
        [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo], TMsgDlgBtn.mbYes, 0,
@@ -1526,7 +2274,7 @@ begin
   end;
   case N div 10 of
    1: PD.SetProperty('*Тип газона', 'Обыкновенный');
-   2: PD.SetProperty('*Тип газона', 'Луговой');
+   2: PD.SetProperty('*Тип газона', 'Луговой, разнотравный');
    3: PD.SetProperty('*Тип газона', 'Партерный');
    4: PD.SetProperty('*Тип газона', 'На откосе');
    5: PD.SetProperty('*Тип газона', 'Иного типа');
@@ -1615,6 +2363,7 @@ var Pr: TResource;
     Lot: TLot;
     St: TStrings;
     S: String;
+    DefaultName: String;
     I: Integer;
 function FindPoint: String;
 var I, J: Integer;
@@ -1666,7 +2415,10 @@ begin
     Lot.Points := nil;
    end;
   end;
- DendroSaveFile(Self, String(TwgForm.About.Path), 'Трек.csv',
+ DefaultName := ChangeFileExt(ExtractFileName(String(TwgForm.About.MyName)), '');
+ if DefaultName = '' then DefaultName := 'map';
+ DefaultName := DefaultName + '_треки.csv';
+ DendroSaveFile(Self, String(TwgForm.About.Path), DefaultName,
   procedure(FileName: String)
   begin
    try
@@ -1677,6 +2429,76 @@ begin
     St.Free;
    end;
   end);
+end;
+
+procedure TMainFormDendro.ExportDXF(CorrectionOnly: Boolean);
+var Map: TForm2;
+    Dir, DefaultName: String;
+    SaveDXF: TProc<String, Boolean>;
+begin
+ Map := TwgForm;
+ if Map = nil then exit;
+ Dir := String(Map.About.Path);
+ if Dir = '' then Dir := TPath.GetDocumentsPath;
+ DefaultName := ExtractFileName(String(Map.About.MyName));
+ if DefaultName = '' then DefaultName := 'map';
+ DefaultName := ChangeFileExt(DefaultName, '.dxf');
+ SaveDXF := procedure(FileName: String; ExportCorrection: Boolean)
+ var ExportedCount: Integer;
+ begin
+  if (FileName = '') or (TwgForm <> Map) then exit;
+  FileName := ChangeFileExt(FileName, '.dxf');
+  try
+   ExportedCount := ExportVisibleLayersToDXF(Map, FileName, ExportCorrection);
+   TDialogService.ShowMessage(Format('Экспортировано примитивов: %d'#13#10'%s', [ExportedCount, FileName]));
+  except
+   on E: Exception do TDialogService.ShowMessage('Ошибка экспорта DXF: ' + E.Message);
+  end;
+ end;
+ DendroSaveFile(Self, Dir, DefaultName, CorrectionOnly, SaveDXF);
+end;
+
+procedure TMainFormDendro.ImportDXF;
+var Map: TForm2;
+    Dir: String;
+    FileSelected: TProc<String>;
+begin
+ Map := TwgForm;
+ if Map = nil then exit;
+ Dir := String(Map.About.Path);
+ if Dir = '' then Dir := TPath.GetDocumentsPath;
+ FileSelected := procedure(FileName: String)
+ var Imported: TDXFImportResult;
+ begin
+  if (FileName = '') or (TwgForm <> Map) then exit;
+  if MouseObject <> nil then btnEscClick(btnEsc);
+  try
+{$IFDEF DEBUG}
+   if Map.Undo <> nil then TUndo(Map.Undo).Trace('import.dxf.begin');
+{$ENDIF}
+   Imported := DXFImport.ImportDXF(Map, FileName);
+{$IFDEF DEBUG}
+   if Map.Undo <> nil then TUndo(Map.Undo).Trace('import.dxf.result', nil, Format('imported=%d newLayers=%d skipped=%d', [Imported.Imported, Imported.NewLayers, Imported.Skipped]));
+{$ENDIF}
+   if Imported.Imported > 0 then begin
+    if Map.Undo <> nil then TUndo(Map.Undo).Clear;
+    Map.Modified := True;
+    ClassReBuildIndex := True;
+    Map.ClassBuildII;
+    if LayerFrame <> nil then LayerFrame.RefreshUI;
+    DendroChanged(nil);
+   end;
+   TDialogService.ShowMessage(Format('Импортировано примитивов: %d'#13#10'Новых слоёв: %d'#13#10'Пропущено объектов DXF: %d', [Imported.Imported, Imported.NewLayers, Imported.Skipped]));
+  except
+   on E: Exception do begin
+{$IFDEF DEBUG}
+    if Map.Undo <> nil then TUndo(Map.Undo).Trace('import.dxf.error', nil, E.Message);
+{$ENDIF}
+    TDialogService.ShowMessage('Ошибка импорта DXF: ' + E.Message);
+   end;
+  end;
+ end;
+ DendroPickFile(Self, Dir, '*.dxf', FileSelected);
 end;
 
 end.

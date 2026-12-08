@@ -14,7 +14,8 @@ interface uses ogcMapSpace;
 // результат - число примитивов карты
 function LoadGMF(Map: TogsMapSpace; const FileName: String; const AppPath: String = ''): Integer;
 
-implementation uses System.SysUtils, System.Classes, System.IOUtils, System.UITypes, System.JSON, dwgtext,
+implementation uses System.SysUtils, System.Classes, System.IOUtils, System.UITypes, System.JSON,
+                    dwgtext,
                     ogcBasic, ogcGeometry, ttfGeometry, GMFGeometry, ogcCallbackTypes, ogcLType,
                     Collect, newProcs, newSelector, WPTForm2, WpTwigs, ECLot, EcDot, EcDot2,
                     newBlock, Lib, Lines2, Lines3, textmanager, uExecRegisterClass,
@@ -188,14 +189,18 @@ end;
 // условный знак классификатора -> блок (имя блока - имя знака)
 function TGmfImport.SignBlock(P: TPoint_Sign): TgmfBlock;
 var Name: String;
+    I: Integer;
 begin
  Result := nil;
  if P = nil then exit;
  Name := String(PAnsiChar(@P.MyNameIs[0]));
+// WriteIn(['SignBlock: search Name="', Name, '" Length=', Length(Name), 'PLib.Count=', Map.PLib.Count]);
+// for I := 0 to Map.PLib.Count - 1 do WriteIn(['SignBlock: PLib[', I, '] Key="', String(Map.PLib.ItemStr[I]), '" KeyLength=', Length(Map.PLib.ItemStr[I]), 'Block.Name="', Map.PLibItem[I].Name, '" NameLength=', Length(Map.PLibItem[I].Name)]);
  Result := Map.SearchPLib(Name);
  if Result <> nil then exit;
  Result := TgmfBlock.Create(Map.ogsSelector, Name, P.MyInd, P.X, P.Y, 0);
  FillBlock(Result, P, nil);
+ if Map.SearchPLib(Name) <> Result then raise Exception.CreateFmt('PLib invariant failed for block "%s"', [Name]);
 end;
 
 // блок карты; в точке может быть только ссылка по имени (Check = 1, без TwgForm)
@@ -354,12 +359,13 @@ begin
  Point := TgmfPoint.Create(PD.XDot, PD.YDot, PD.Z, Map.ogsSelector);
  Point.Color := PointColorOf(PD);
  Point.Angle := PD.Ugol;
+ if PD.Koef > 0 then Point.Scale := PD.Koef else Point.Scale := 1;
  Root := SysRoot(Sys);
  Sys.AddPair('Color', TJSONNumber.Create(Point.Color));
  if PD.userObj is TGeoBlock then begin
  // вставка блока: значения атрибутов - свойства точки (TGeoBlock.txtProperties)
   Block := GeoBlock(TGeoBlock(PD.userObj));
-  Point.Scale := PD.XKoef;
+  if PD.XKoef > 0 then Point.Scale := PD.XKoef else Point.Scale := 1;
   Sys.AddPair('Block', String(TGeoBlock(PD.userObj).Name));
   if (Block <> nil) and (PD.Properties <> nil) then
    for I := 0 to PD.Properties.Count - 1 do
@@ -375,7 +381,6 @@ begin
  // (-1 - как у знака), угол FUgol, выравнивание AlignX/AlignY; ShiftX/ShiftY - сдвиг в пикселях)
   PZ := SearchPointSign(Sel.GPointCol, PD.GetZnak);
   Block := SignBlock(PZ);
-  Point.Scale := PD.Koef;
   Sys.AddPair('Sign', TJSONNumber.Create(PD.GetZnak));
   TM := PD.TextManager;
   if (Block <> nil) and (TM <> nil) and (TM.FValues <> nil) and Sel.GGraphSet.ShowAttributes then
@@ -476,12 +481,11 @@ begin
      if (Lot.ClassHandle <> nil) and (Lot.ClassHandle.Check = 0) then continue;
      Imp.AddLot(Lot);
     end;
-  // точки: только TWG_Point; слой выключен или SqlClosed (Closed) - не выводится;
-  // условный знак без класса (Code = -1 или ClassHandle = nil) GMF не рисует
+  // точки: только TWG_Point; слой выключен или SqlClosed (Closed) - не выводится.
+  // TPointDot без классификатора импортируется как обычная геометрическая точка.
     for I := 0 to Imp.Form.Twigs.AnyCount - 1 do begin
      PP := Imp.Form.Twigs.AAt(I, B);
      if (PP = nil) or (B <> TWG_Point) or PP.Closed then continue;
-     if not (PP is TDotText) and not (PP.userObj is TGeoBlock) and ((PP.Code = -1) or (PP.ClassHandle = nil)) then continue;
      Imp.AddPointDot(PP);
     end;
    finally

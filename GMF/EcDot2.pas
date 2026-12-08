@@ -37,6 +37,10 @@ type
  { TDotText }
 
  TDotText = class(TPointDot)
+ private
+  FTextBoundsKey: TGabaritesKey;
+  FTextBoundsValid: Boolean;
+ public
   Text:TText;
   TextBitmap: TTwgBitmap;
   OwnsTextBitmap: Boolean;
@@ -310,7 +314,6 @@ begin
  Text:=TText.Create(Text_,H,Align_,Color,fontView_);
  XKoef:=1;
  What:=1;
- GyperLink:=TStringList.Create;
  TextBitmap := nil;
  OwnsTextBitmap := True;
  TextDirty := True;
@@ -323,8 +326,10 @@ begin
  TextBitmap := nil;
  OwnsTextBitmap := True;
  TextDirty := True;
- GyperLink:=TStringList.Create;
- GyperLink.Text:=TDotText(P).GyperLink.Text;
+ if TDotText(P).GyperLink <> nil then begin
+  GyperLink := TStringList.Create;
+  GyperLink.Text := TDotText(P).GyperLink.Text;
+ end;
  XKoef:=TDotText(P).XKoef;
  What:=TDotText(P).What;
  Ugol:=TDotText(P).Ugol;
@@ -337,20 +342,25 @@ begin
  TextBitmap := nil;
  OwnsTextBitmap := True;
  TextDirty := True;
- GyperLink:=TStringList.Create;
- GyperLink.Text:=TDotText(P).GyperLink.Text;
+ if TDotText(P).GyperLink <> nil then begin
+  GyperLink := TStringList.Create;
+  GyperLink.Text := TDotText(P).GyperLink.Text;
+ end;
  XKoef:=TDotText(P).XKoef;
  What:=TDotText(P).What;
  Ugol:=TDotText(P).Ugol;
 end;
 
 constructor TDotText.Load(Stream: TBufStream);
-var Index:Integer;
+var LinkText: string;
 begin
  inherited;
  Text:=TText(Stream.Get);
- GyperLink:=TStringList.Create;
- GyperLink.Text:=Stream.ReadString;
+ LinkText := Stream.ReadString;
+ if LinkText <> '' then begin
+  GyperLink := TStringList.Create;
+  GyperLink.Text := LinkText;
+ end;
  TextBitmap := nil;
  OwnsTextBitmap := True;
  TextDirty := True;
@@ -975,8 +985,8 @@ begin
  begin
   if Selector.GetScale = 0 then Exit;
  // текст изменился - габариты (TextBitmap.Bounds) нужно пересчитать
-  NeedGab := TextDirty or (TextBitmap = nil);
-  if (TextBitmap = nil) or TextDirty or (TextBitmap.Bitmap.Width <= 0) or (TextBitmap.Bitmap.Height <= 0) then
+  NeedGab := (TextBitmap = nil) or TextDirty or (TextBitmap.Bitmap.Width <= 0) or (TextBitmap.Bitmap.Height <= 0);
+  if NeedGab then
    if FontViewEx <> nil then
     ResetParams(1, FontViewEx)
    else
@@ -1015,15 +1025,15 @@ VectorText:
   // повернутые габариты текста (TextBitmap.SetBounds) - только при изменении текста,
   // положения, угла или масштаба; отладочная отрисовка - только при DebugDrawTextBounds
    GabKey := GetGabaritesKey;
-   if NeedGab or not FGabValid or not SameGabaritesKey(GabKey, FGabKey) then begin
+   if NeedGab or not FTextBoundsValid or (TextBitmap.Bounds = nil) or not SameGabaritesKey(GabKey, FTextBoundsKey) then begin
+    FTextBoundsValid := False;
     mRect := TMRect.Create;
     try
-     GetGabaritesDebug(mRect, XDot, YDot, 1, 1, 0, Drawer, 0, 0, TextBitmap);
+     FTextBoundsValid := GetGabaritesDebug(mRect, XDot, YDot, 1, 1, 0, Drawer, 0, 0, TextBitmap) <> 0;
+     if FTextBoundsValid then FTextBoundsKey := GabKey;
     finally
      mRect.Free;
     end;
-    FGabKey := GabKey;
-    FGabValid := True;
    end;
    // TextBitmap.DrawSect(Drawer, $FF00FF00, 0.03);
    // TextBitmap.DrawBounds(Drawer, $FF00FF00, 0.03);

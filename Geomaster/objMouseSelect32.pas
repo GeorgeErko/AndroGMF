@@ -92,6 +92,7 @@ end;
 constructor TMouseSelector.Create(ATwigs: Pointer; AFreeProc: TFreeProc);
 begin
  inherited;
+ SaveTwigsOnDestroy := True;
  Marker := TMarker.Create(GSelector, 0, mtDiagCross, TAlphaColorRec.Red, 20, 2);
  Marker.Colors[0] := TAlphaColorRec.Red;
  Marker.Colors[1] := TAlphaColorRec.Blue;
@@ -115,7 +116,6 @@ begin
  // маркер зарегистрирован в оверлее маркеров (mpMarker) - освобождаем всегда
   Marker.Remove(GCanvas);
   Marker.Free;
-  inherited;
   Error := '2';
   fActiveLots.DeleteAll;
   fActiveLots.Free;
@@ -124,6 +124,7 @@ begin
  except
   WriteIn(['Отладчик : сообщение от ' + ClassName + '. Шаг отладки :' + Error]);
  end;
+ inherited Destroy;
 end;
 
 procedure TMouseSelector.DrawTemp(const Canvas: ISkCanvas; PaintOnImage: Boolean);

@@ -9,5 +9,117 @@ object FormGrapherTest: TFormGrapherTest
   FormFactor.Devices = [Desktop]
   OnCreate = FormCreate
   OnDestroy = FormDestroy
+  OnKeyDown = FormKeyDown
+  OnKeyUp = FormKeyUp
+  OnShow = FormShow
   DesignerMasterStyle = 0
+  object fToolBar: TToolBar
+    Size.Width = 1000.000000000000000000
+    Size.Height = 42.000000000000000000
+    Size.PlatformDefault = False
+    TabOrder = 0
+    object MenuButton: TButton
+      Align = Left
+      StyledSettings = [Family, Style, FontColor]
+      Hint = #1057#1080#1089#1090#1077#1084#1085#1086#1077' '#1084#1077#1085#1102
+      Size.Width = 48.000000000000000000
+      Size.Height = 42.000000000000000000
+      Size.PlatformDefault = False
+      Text = #9776
+      TextSettings.Font.Size = 20.000000000000000000
+      TextSettings.Trimming = None
+      ParentShowHint = False
+      ShowHint = True
+      OnClick = MenuButtonClick
+    end
+  end
+  object ToolPanelHost: TLayout
+    Align = Top
+    Position.Y = 42.000000000000000000
+    Size.Width = 1000.000000000000000000
+    Size.Height = 0.000000000000000000
+    Size.PlatformDefault = False
+    Visible = False
+    TabOrder = 1
+  end
+  object StatusBar: TStatusBar
+    Position.Y = 616.000000000000000000
+    ShowSizeGrip = True
+    Size.Width = 1000.000000000000000000
+    Size.Height = 24.000000000000000000
+    Size.PlatformDefault = False
+    TabOrder = 2
+    object StatusText: TLabel
+      Align = Client
+      Margins.Left = 8.000000000000000000
+      Size.Width = 992.000000000000000000
+      Size.Height = 24.000000000000000000
+      Size.PlatformDefault = False
+    end
+  end
+  object fPaintBox: TSkPaintBox
+    Align = Client
+    HitTest = True
+    Size.Width = 1000.000000000000000000
+    Size.Height = 574.000000000000000000
+    Size.PlatformDefault = False
+    OnMouseDown = PaintBoxMouseDown
+    OnMouseMove = PaintBoxMouseMove
+    OnMouseUp = PaintBoxMouseUp
+    OnMouseWheel = PaintBoxMouseWheel
+    OnResize = PaintBoxResize
+    OnDraw = PaintBoxDraw
+  end
+  object WorkspacePopup: TPopup
+    PlacementTarget = MenuButton
+    Size.Width = 250.000000000000000000
+    Size.Height = 72.000000000000000000
+    Size.PlatformDefault = False
+    TabOrder = 4
+    object PopupPanel: TPanel
+      Align = Client
+      Size.Width = 250.000000000000000000
+      Size.Height = 72.000000000000000000
+      Size.PlatformDefault = False
+      object AddPanelButton: TButton
+        Align = Top
+        Size.Width = 250.000000000000000000
+        Size.Height = 36.000000000000000000
+        Size.PlatformDefault = False
+        Text = #1044#1086#1073#1072#1074#1080#1090#1100' '#1087#1072#1085#1077#1083#1100
+        TextSettings.Trimming = None
+        OnClick = AddPanelClick
+      end
+      object AddToolButton: TButton
+        Align = Top
+        Position.Y = 36.000000000000000000
+        Size.Width = 250.000000000000000000
+        Size.Height = 36.000000000000000000
+        Size.PlatformDefault = False
+        Text = #1044#1086#1073#1072#1074#1080#1090#1100' '#1082#1085#1086#1087#1082#1091'  '#8250
+        TextSettings.Trimming = None
+        OnClick = AddToolClick
+      end
+      object PanelList: TListBox
+        Align = Client
+        Visible = False
+        DisableFocusEffect = True
+        ItemHeight = 24.000000000000000000
+        DefaultItemStyles.ItemStyle = ''
+        DefaultItemStyles.GroupHeaderStyle = ''
+        DefaultItemStyles.GroupFooterStyle = ''
+        OnItemClick = PanelItemClick
+        Viewport.Width = 196.000000000000000000
+        Viewport.Height = 196.000000000000000000
+      end
+    end
+  end
+  object fOpenDialog: TOpenDialog
+    Left = 69
+    Top = 6
+  end
+  object fSaveDialog: TSaveDialog
+    Left = 117
+    Top = 7
+  end
 end

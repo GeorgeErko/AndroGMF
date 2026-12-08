@@ -9,6 +9,10 @@ type
     FOnAddPrim: procAddPrim;
     FOnDeletePrim: procDeletePrim;    
     FOnModifiedPrim: procModifiedPrim;
+  protected
+   function NotifyModifiedPrim(Prim: TObject; UpdateSymbology: Boolean = False): Boolean;
+   function NotifyAddPrim(Prim: TObject): Boolean;
+   function NotifyDeletePrim(Prim: TObject): Boolean;
   public
   Twigs:TForm2;
   Mirror:TForm2;
@@ -40,10 +44,33 @@ begin
   Name:='SelectorState';
   Twigs.CreateObjectView(False);
   Mirror:=TForm2(Twigs.ObjView);
-  OnModifiedPrim:=TUndo(TForm2(Twigs)).OnModifiedPrim;
-  OnDeletePrim:=TUndo(TForm2(Twigs)).OnDeletePrim;
-  OnAddPrim:=TUndo(TForm2(Twigs)).OnAddPrim;
+  if Twigs.Undo <> nil then begin
+   OnModifiedPrim := TUndo(Twigs.Undo).OnModifiedPrim;
+   OnDeletePrim := TUndo(Twigs.Undo).OnDeletePrim;
+   OnAddPrim := TUndo(Twigs.Undo).OnAddPrim;
+  end;
  end else Mirror:=nil;
+end;
+
+function TUndoItem.NotifyModifiedPrim(Prim: TObject; UpdateSymbology: Boolean): Boolean;
+begin
+ if Assigned(OnModifiedPrim) then exit(OnModifiedPrim(Prim, UpdateSymbology));
+ if UpdateMessage <> nil then exit(UpdateMessage.ModifiedPrim(Prim, UpdateSymbology));
+ Result := True;
+end;
+
+function TUndoItem.NotifyAddPrim(Prim: TObject): Boolean;
+begin
+ if Assigned(OnAddPrim) then exit(OnAddPrim(Prim));
+ if UpdateMessage <> nil then exit(UpdateMessage.AddPrim(Prim));
+ Result := True;
+end;
+
+function TUndoItem.NotifyDeletePrim(Prim: TObject): Boolean;
+begin
+ if Assigned(OnDeletePrim) then exit(OnDeletePrim(Prim));
+ if UpdateMessage <> nil then exit(UpdateMessage.DeletePrim(Prim));
+ Result := True;
 end;
 
 Function TUndoItem.Undo(TWGForm:TForm2 = nil):boolean;

@@ -20,10 +20,10 @@ object VarSetDlg: TVarSetDlg
     Size.PlatformDefault = False
     TabOrder = 0
     object Grid: TStringGrid
-      HelpKeyword = 'ui:android:font-4'
       Align = Client
       CanFocus = True
       ClipChildren = True
+      HelpKeyword = 'ui:android:font-4'
       Size.Width = 453.000000000000000000
       Size.Height = 309.000000000000000000
       Size.PlatformDefault = False
@@ -35,8 +35,8 @@ object VarSetDlg: TVarSetDlg
       OnEditingDone = GridEditingDone
       OnCellClick = GridCellClick
       OnCellDblClick = GridCellDblClick
-      Viewport.Width = 449.000000000000000000
-      Viewport.Height = 284.000000000000000000
+      Viewport.Width = 453.000000000000000000
+      Viewport.Height = 309.000000000000000000
       object colName: TStringColumn
         Header = 'Name'
         HeaderSettings.TextSettings.WordWrap = False

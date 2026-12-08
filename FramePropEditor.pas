@@ -31,6 +31,8 @@ type
   // sbMinus 4, sbMinusMinus 5, sbUp 6, sbDown 7, sbAddProp 8; состояние
   // блокировки (sbLock) - 9 все, 10 нет, 11 часть объектов
     ImageListPanel: TImageList;
+    PanelSelectionCount: TPanel;
+    LabelSelectionCount: TLabel;
     PanelButtons: TLayout;
     sbOr: TSpeedButton;
     sbAnd: TSpeedButton;
@@ -136,7 +138,7 @@ var PropEditorForm: TPropEditorFrame;
 
 implementation uses TwgColle, newForm0, newResource, Writer, LBN, MainFrm,
                     UndoColNew, userObject, GBFWUndo, DlgPropFontEditor, UpdateMessages,
-                    FMX.DialogService, EcDot, EcDot2, DlgPropAdd, DlgPropSelect,
+                    FMX.DialogService, EcDot, EcDot2, ECText, DlgPropAdd, DlgPropSelect,
                     DlgDelProperties, Selector32, AppUI;
 
 {$R *.fmx}
@@ -533,13 +535,31 @@ end;
 // выделение изменилось: свойства выделенных объектов; ничего не выделено (или
 // выделения нет - активен не TEditMap) - свойства по умолчанию
 procedure TPropEditorFrame.Update(Sender: TObject);
+var I, AreaCount, LineCount, PointCount, TextCount: Integer;
+    Obj: TObject;
 begin
  Objects := TSelectedObjects(Sender);
- If not HasSelection then begin
+ PanelSelectionCount.Visible := HasSelection;
+ if not PanelSelectionCount.Visible then begin
   ShowDefaults;
-  Exit;
+  exit;
  end;
- If FResetBtn <> nil then FResetBtn.Visible := False;
+ AreaCount := 0;
+ LineCount := 0;
+ PointCount := 0;
+ TextCount := 0;
+ for I := 0 to Objects.Count - 1 do begin
+  Obj := TObject(Objects[I]);
+  if Obj is TLot then begin
+   case TLot(Obj).TypeLot of
+    1: Inc(LineCount);
+    2: Inc(AreaCount);
+   end;
+  end else if (Obj is TDotText) or (Obj is TEFont) then Inc(TextCount)
+  else if Obj is TPointDot then Inc(PointCount);
+ end;
+ LabelSelectionCount.Text := Format('Выбрано: %d (пл), %d (лин), %d (тч), %d (ткст)', [AreaCount, LineCount, PointCount, TextCount]);
+ if FResetBtn <> nil then FResetBtn.Visible := False;
  SetEnumProperties(Objects.TwgForm.Selector, Objects.GeoObjects);
 end;
 
@@ -554,6 +574,7 @@ procedure TPropEditorFrame.SetDefaultsForm(Form: TForm2);
 begin
  FreeAndNil(FDefaults);
  Objects := nil;
+ PanelSelectionCount.Visible := False;
  if Form = nil then begin
   ClearRows;
   exit;

@@ -741,11 +741,6 @@ begin
  InvalidateTiles;
 end;
 
-// выбор знака (TinstPoints.CBPointZnakClick старой программы): слой знака
-// становится активным; выделенные объекты TEditMap.Objects, подходящие фрейму
-// (AcceptObject), у которых знак другой (ZnakDiffers), получают знак и слой
-// знака (ObjectsLayer). Объекты с этим знаком не меняются совсем, в т.ч. слой.
-// При смене вкладки (первый знак) выделенные объекты не меняются
 function TInstPointsFrame.CurGroup: TGroupZnk;
 begin
  Result := nil;
@@ -754,24 +749,44 @@ begin
  if (Result = nil) and (TC <> nil) and (TC.TabIndex >= 0) and (TC.TabIndex < Group.Count) then Result := Group.Group[TC.TabIndex];
 end;
 
+// Флажок включает активацию слоя знака и перенос подходящих примитивов.
+// При смене вкладки выделенные примитивы не изменяются.
 procedure TInstPointsFrame.SelectZnak(Idx: Integer);
 var ZV: TZnakView;
     G: TGroupZnk;
+    L: TResource;
+    PropName: String;
+    ActivateLayer: Boolean;
 begin
  G := CurGroup;
  if (G = nil) or (Idx < 0) or (Idx >= G.Items.Count) then exit;
  ZV := G.Item[Idx];
  if ZV = nil then exit;
- if LayerFrame <> nil then LayerFrame.SetActiveLayerByName(ZV.znakLayer);
+ PropName := UserPropName;
+ ActivateLayer := LayerToObjects;
+ L := nil;
+// Рамка блоков не использует свойство знака и переносит объект по AutoLayer.
+ if ActivateLayer or (PropName = '') then L := ObjectsLayer(ZV);
+ if ActivateLayer and (L <> nil) then begin
+  if LayerFrame <> nil then LayerFrame.ActivateLayer(L, 0) else
+   TwgForm.LayerTable.ActiveLayer := L;
+ end;
+ if (PropName = '') and (LayerFrame <> nil) then LayerFrame.SetActiveLayerByName(ZV.znakLayer);
  if not FTabChanging and (PropEditorForm <> nil) then
  // ничего не выделено - знак становится свойством по умолчанию новых примитивов
   if not PropEditorForm.HasSelection then begin
-   if UserPropName <> '' then PropEditorForm.SetDefaultProperty(UserPropName, IntToStr(ZV.znakNum));
+   if PropName <> '' then PropEditorForm.SetDefaultProperty(PropName, IntToStr(ZV.znakNum));
   end else
   try
-   PropEditorForm.ApplyToObjects('SetZnak...' + UserPropName, ObjectsLayer(ZV),
-    function(Obj: TObject): Boolean begin Result := AcceptObject(Obj) and ZnakDiffers(Obj, ZV); end,
-    procedure(Obj: TObject) begin ApplyZnak(Obj, ZV); end);
+   PropEditorForm.ApplyToObjects('SetZnak...' + PropName, L,
+    function(Obj: TObject): Boolean
+    begin
+     Result := AcceptObject(Obj) and (ZnakDiffers(Obj, ZV) or (ActivateLayer and (L <> nil) and (TTD(Obj).GetLayer <> L)));
+    end,
+    procedure(Obj: TObject)
+    begin
+     if ZnakDiffers(Obj, ZV) then ApplyZnak(Obj, ZV);
+    end);
   except
    exit;
   end;
@@ -835,8 +850,7 @@ begin
  Result := G.Item[CB.ItemIndex].znakNum;
 end;
 
-// флажок cbActivate («активировать слой при выборе»): выделенные объекты при
-// смене знака переносятся в слой знака
+// флажок cbActivate включает активацию слоя знака и перенос выбранных объектов.
 function TInstPointsFrame.LayerToObjects: Boolean;
 begin
  Result := (pnlTools <> nil) and pnlTools.Visible and (cbActivate <> nil) and cbActivate.Enabled and cbActivate.IsChecked;

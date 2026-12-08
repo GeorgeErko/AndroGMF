@@ -23,6 +23,7 @@ implementation uses FMX.Forms, System.IOUtils, Writer, System.SysUtils;
 procedure RegPrimitives;
 begin
  if Registered then exit;
+ Randomize;
 // Collect
  RegisterObject(PCollection,50);
  RegisterObject(TSortedCollection,51);
@@ -39,7 +40,9 @@ begin
  RegisterObject(TTwigCoif, 3031);
  RegisterObject(TDataTwig, 3032);
 // WptForm2
- RegisterObject(TForm2,10000);
+ // Put использует первый код класса; оба кода зарегистрированы для Get.
+ RegisterObject(TForm2, MapStreamTypeWithLotByte);
+ RegisterObject(TForm2, LegacyMapStreamType);
 // WpRects
  RegisterObject(TTwigRect,3033);
 // WpArcs

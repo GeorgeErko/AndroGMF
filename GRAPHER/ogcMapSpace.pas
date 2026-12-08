@@ -100,6 +100,11 @@ type
 
 implementation uses StrUtils, System.IOUtils, ogcProperties;
 
+function LibraryKey(const Value: String): AnsiString;
+begin
+ Result := UTF8Encode(Trim(Value));
+end;
+
 const
 // выравнивание текста по умолчанию (лево, базовая линия)
   cDefAlign: TFEAlignments = [ftaLeft, ftaBaseline];
@@ -375,12 +380,12 @@ end;
 
 procedure TogsMapSpace.AddBlock(Block: TgmfBlock);
 begin
- PLib.Add(AnsiString(Block.Name), Block);
+ PLib.Add(LibraryKey(Block.Name), Block);
 end;
 
 procedure TogsMapSpace.AddLineType(LT: TgmfLineType);
 begin
- LLib.Add(AnsiString(LT.Name), LT);
+ LLib.Add(LibraryKey(LT.Name), LT);
 end;
 
 procedure TogsMapSpace.CalcPrim(Prim: TogsGeometry);
@@ -441,18 +446,22 @@ begin
 end;
 
 function TogsMapSpace.SearchPLib(ItemName_: String): TgmfBlock;
+var I: Integer;
 begin
- Result := TgmfBlock(PLib.SearchBy(AnsiString(ItemName_)));
+ Result := TgmfBlock(PLib.SearchBy(LibraryKey(ItemName_)));
+ if Result <> nil then exit;
+ for I := 0 to PLib.Count - 1 do
+  if SameText(Trim(PLibItem[I].Name), Trim(ItemName_)) then exit(PLibItem[I]);
 end;
 
 function TogsMapSpace.SearchLLib(ItemName_: String): TgmfLineType;
 begin
- Result := TgmfLineType(LLib.SearchBy(AnsiString(ItemName_)));
+ Result := TgmfLineType(LLib.SearchBy(LibraryKey(ItemName_)));
 end;
 
 function TogsMapSpace.SearchSLib(ItemName_: String): TgmfHatchStyle;
 begin
- Result := SLib.SearchBy(AnsiString(ItemName_)) as TgmfHatchStyle;
+ Result := SLib.SearchBy(LibraryKey(ItemName_)) as TgmfHatchStyle;
 end;
 
 // GeoJSON: чтение

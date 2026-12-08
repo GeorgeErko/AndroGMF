@@ -3,8 +3,6 @@
 Interface uses  Collect, WPTwigs, EcLot, TwgColle, EcDot, newForm0,
                 newConsts, newFontScale, newLayersTable, newSelector;
 
-var binQuickPaint:boolean;
-
 Procedure BuildPoint1(View:TSelector;LayerTable:TLayerTable;TWF:TTwigsCollect;PP:TPointDot);
 Function Build1(View:TSelector;ClassName1:AnsiString;var TWF:TTwigsCollect;var MosLib:TMosLib;MirrorObject:Boolean=False):Boolean;
 
@@ -141,12 +139,6 @@ begin
                    end else PP.userObj:=nil;
                    If PP.userObj<>nil then begin
                      TGeoBlock(PP.userObj).deVisible(PP.XDot,PP.YDot,PP.Ugol,PP.XKoef,PP.YKoef,BlockSect);
-                    If binQuickPaint then begin
-                     If PP.Buffer<>nil then PP.Buffer.Free;
-                     PP.Buffer:=TMemoryStream.Create;
-                    // PP.binDraw(TWF,PP.Buffer);//,PP.XDot,PP.YDot,PP.Ugol,PP.XKoef,PP.YKoef);
-                     PP.Buffer.Position:=0;
-                    end;
                    end;
                  end;
        {TWG_Ole}100:begin
@@ -467,14 +459,6 @@ end; // For I:=0 t...
      TGeoBlock(TWF.BlockList[I]).TwgForm.LayerTable:=MosLib.LayerTable;
      ClassRebuildIndex:=True;
      Build1(View,ClassName1,TGeoBlock(TWF.BlockList[I]).TwgForm.Twigs,MosLib,True);
-     With TGeoBlock(TWF.BlockList[I]) do begin
-      {If binQuickPaint then begin
-       If Buffer<>nil then Buffer.Free;
-       Buffer:=TMemoryStream.Create;
-       binDraw(Buffer,X,Y,0,1,1,False);
-       Buffer.Position:=0;
-      end;}
-     end;
     end;
  except
   MessageError('Except BuildBlocks N='+IntToStr(I));

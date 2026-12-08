@@ -21,6 +21,7 @@ type
 type
  TKeyMouseHook = class(TTwgObject)
   private
+   FSaveTwigsOnDestroy: Boolean;
    FOnAddPrim: procAddPrim;
    FOnDeletePrim: procDeletePrim;
    FOnModifiedPrim: procModifiedPrim;
@@ -30,6 +31,9 @@ type
    function GetUndo: TUndo;
    function GetOperation: Integer;
    procedure SetOperation(const Value: Integer);
+   procedure SaveTwigsRecovery;
+  protected
+   property SaveTwigsOnDestroy: Boolean read FSaveTwigsOnDestroy write FSaveTwigsOnDestroy;
   public
    XInt, YInt: Integer;
    MouseX, MouseY: Double;
@@ -71,6 +75,7 @@ type
    Procedure DrawTemp(const Canvas: ISkCanvas; PaintOnImage: Boolean = False); virtual; // live-слой: отрисовка при построении
    Procedure DrawActive(const Canvas: ISkCanvas); virtual; // отрисовка Prims с выделением
    Procedure Draw(const Canvas: ISkCanvas); virtual; // отрисовка Prims
+   Procedure DisableRecoverySave;
    Procedure UpdateSettings(Sender: TObject); virtual;
    Procedure SetCur(CurName: String); virtual;
    Procedure ResetCur; virtual;
@@ -117,12 +122,13 @@ var MouseHookList: TList; // список зарегистрированных �
 
 implementation
 
-uses SysUtils, newProcs, Writer, Selector32;
+uses SysUtils, System.IOUtils, newProcs, Writer, Selector32;
 
 { TKeyMouseHook }
 
 constructor TKeyMouseHook.Create(ATwigs: Pointer; AFreeProc: TFreeProc);
 begin
+ FSaveTwigsOnDestroy := False;
  mForms := TList.Create;
  Twigs := ATwigs;
  Operation := LOperation;
@@ -142,12 +148,69 @@ begin
  Application.Hint := ' ';
 end;
 
+procedure TKeyMouseHook.SaveTwigsRecovery;
+var Dir, MapName, FileName, TempName, BackupName: String;
+    Stream: TBufStream;
+//
+begin
+ if not FSaveTwigsOnDestroy then exit;
+ if (Twigs = nil) or (Twigs.Twigs = nil) or not Twigs.RecoverySavePending then exit;
+ FileName := '';
+ TempName := '';
+ try
+  WriteIn(['AutoSvae=================',TimeToStr(Now)]);
+  MapName := ExtractFileName(String(Twigs.About.MyName));
+  if MapName = '' then exit;
+  MapName := ChangeFileExt(MapName, '.sav');
+  Dir := String(Twigs.About.Path);
+  if Dir = '' then Dir := TPath.GetDocumentsPath;
+  if not TDirectory.Exists(Dir) then TDirectory.CreateDirectory(Dir);
+  FileName := TPath.Combine(Dir, MapName);
+  TempName := FileName + '.tmp';
+  BackupName := FileName + '.bak';
+  Stream := TBufStream.InitFileStream(AnsiString(TempName), fmCreate);
+  try
+   Stream.Selector := Twigs.Selector;
+   Twigs.Twigs.StoreSav(Stream);
+  finally
+   Stream.Free;
+  end;
+  if TFile.Exists(FileName) then begin
+   if TFile.Exists(BackupName) then TFile.Delete(BackupName);
+   TFile.Replace(TempName, FileName, BackupName);
+   if TFile.Exists(BackupName) then TFile.Delete(BackupName);
+  end else
+   TFile.Move(TempName, FileName);
+  Twigs.MarkRecoverySaved;
+ except
+  on E: Exception do begin
+   WriteIn(['StoreSav ', FileName, ': ', E.Message]);
+   if TFile.Exists(TempName) then begin
+    try
+     TFile.Delete(TempName);
+    except
+    end;
+   end;
+  end;
+ end;
+end;
+
+procedure TKeyMouseHook.DisableRecoverySave;
+begin
+ FSaveTwigsOnDestroy := False;
+end;
+
 destructor TKeyMouseHook.Destroy;
 begin
- mForms.Free;
- Prims.Free;
- if Assigned(FreeProc) then FreeProc;
- ResetCur;
+ try
+  SaveTwigsRecovery;
+  mForms.Free;
+  Prims.Free;
+  if Assigned(FreeProc) then FreeProc;
+  ResetCur;
+ finally
+  inherited Destroy;
+ end;
 end;
 
 procedure TKeyMouseHook.Draw(const Canvas: ISkCanvas);
@@ -343,7 +406,11 @@ end;
 
 function TKeyMouseHook.Hint: String;
 begin
- Result := ClassName;
+ Result := '';
+{$IFNDEF MSWINDOWS}
+ if (Twigs = nil) or (Twigs.About.MyName = '') then exit;
+ Result := TPath.Combine(String(Twigs.About.Path), String(Twigs.About.MyName));
+{$ENDIF}
 end;
 
 Procedure AddMouseHook(MouseHook: TKeyMouseClass);

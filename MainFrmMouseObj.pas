@@ -11,7 +11,7 @@ uses
   FMX.Layouts, FMX.Skia, FMX.Objects, FMX.Controls.Presentation, FMX.ScrollBox,
   FMX.Memo, {$IFDEF MOUSE32}objMouse32{$ELSE}objMouse{$ENDIF}, System.IOUtils, WPTForm2,
   instPointSign, FMX.Ani, InstLineSign, InstBlockSign, InstLayerFrame,
-  FramePropEditor, DlgRootPropEditor, StylusInput, instQuickLayers, instAccuDraw;
+  FramePropEditor, DlgRootPropEditor, StylusInput, instQuickLayers, instAccuDraw, newResource;
 
 type
   TMainFormMouseObj = class(TMainFormSkia)
@@ -149,6 +149,10 @@ type
     procedure btnCloudClick(Sender: TObject);
   private
    FMouseObject: TKeyMouseHook;
+   FSuspendedMouseObject: TKeyMouseHook;
+   FSystemMouseObjectActive: Boolean;
+   FSuspendedMouseOperation: Integer;
+   FSuspendedEscImageIndex: Integer;
    FNoDefaultMouse: Integer;
    FPropEditor: TPropEditorFrame;
    FOverlayPainter: TSkPaintBox;
@@ -157,6 +161,9 @@ type
    FOverlayPendingRedraw: Boolean;
    FInteractionPrevActive: Boolean;
    FInteractionWatchTimer: TTimer;
+   FDelBackground: TBrush;
+   FTreeHintBox: TRectangle;
+   FTreeHintLabel: TLabel;
    FMaximizeChecked: Boolean;
    FQuickHeight: Single; // высота быстрых слоев под панелью знаков
   // долгое нажатие пальцем или пером (не мышью) - правая кнопка, как в системе
@@ -182,7 +189,13 @@ type
    procedure TouchCancel(X, Y: Single);
    procedure PainterUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
    procedure CaptureOverlayInteractionImage;
+   procedure UpdateTreeHintBox(X, Y: Single);
+   procedure HideTreeHintBox;
+   procedure ShowOpenObjectName(Sender: TObject);
    procedure SetMouseObject(const Value: TKeyMouseHook);
+  // btnPan и btnFrag временно подменяют обработчик, не уничтожая текущий
+   procedure SetSystemMouseObject(const Value: TKeyMouseHook; PreviousOperation: Integer);
+   function RestoreSuspendedMouseObject: Boolean;
   // обработчик мыши по умолчанию (MouseObject := nil): выделение и
   // редактирование TEditMap, кнопка btnSelect нажата. Нет карты, закрытие
   // формы или FNoDefaultMouse > 0 (смена карты) - остается nil
@@ -218,10 +231,12 @@ type
    procedure Loaded; override;
    procedure DoShow; override;
    procedure SetTwgForm(const Value: TForm2); override;
+   procedure UpdateMapCaption;
    procedure SetSelectorParams; override;
   //
    procedure SkPainterMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single); override;
    procedure SkPainterMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Single); override;
+   procedure SkPainterMouseLeave(Sender: TObject); override;
    procedure SkPainterMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single); override;
    procedure SkPainterMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; var Handled: Boolean); override;
    procedure PaintAfter(const ACanvas: ISkCanvas; const Rect: TRectF); override;
@@ -244,10 +259,11 @@ type
    procedure InstBlocksZnakSelected(Sender: TObject);
   // выбран слой в списке слоев - выделенные объекты переносятся в него
    procedure LayerSelected(Sender: TObject);
+   procedure SelectLayerObjects(Sender: TObject; Layer: TResource; IncludeChildren: Boolean; Kind: TLayerSelectKind);
    // перед пересборкой классов после изменения видимости слоев
    procedure LayerVisibilityClassBuild(Sender: TObject);
   //
-   procedure OpenGmfFileSkia(const LocalPath: string); override;
+   procedure OpenGmfFileSkia(const LocalPath: string; SaveInPlace: Boolean = False); override;
    procedure MapOpened(const LocalPath: string; NewMap: Boolean); override;
   public
    procedure KeyDown(var Key: Word; var KeyChar: WideChar; Shift: TShiftState); override;
@@ -260,13 +276,15 @@ type
 var
   MainFormMouseObj: TMainFormMouseObj;
 
+function AppVersion: String;
+
 // MOUSE32 (параметры проекта): обработчики мыши, перенесенные из Geomaster (Geomaster\*32)
 implementation uses FMX.DialogService, FMX.Platform, FMX.VirtualKeyboard,
                      {$IFDEF MOUSE32} objMouseView32, objMouseSelect32, objMouseDraw32, objEditMap32, FrameObjects, objTopo32, objTopology32, objHotSpot32, objMouseText32, objSbor32, objDataZnk32, newBlock,
                     {$ELSE}objMouseSelect, objMouseDraw, objEditMapCaptureDbg, {$ENDIF}
                     objMouseView, UpdateMessages,
                     Writer, newSelector, LBN, newProcs, tstForm, OpenForm,
-                    GPKGReader, DlgLocalOpen, FMX.Edit, TwgDraw, EcDot, EcLot, newResource, AppUI, AppForms, DlgGlobalOpen
+                    GPKGReader, DlgLocalOpen, FMX.Edit, TwgDraw, EcDot, EcLot, AppUI, AppForms, DlgGlobalOpen
                     {$IFDEF ANDROID}, Androidapi.Helpers, Androidapi.JNI.GraphicsContentViewText{$ENDIF};
 
 {$R *.fmx}
@@ -336,9 +354,20 @@ end;
 
 { TMainFormMouseObj }
 
+procedure TMainFormMouseObj.ShowOpenObjectName(Sender: TObject);
+begin
+ if (TwgForm = nil) or (PanelHint = nil) then exit;
+ PanelHint.Text := ChangeFileExt(ExtractFileName(String(TwgForm.About.MyName)), '');
+end;
+
 procedure TMainFormMouseObj.FormCreate(Sender: TObject);
 begin
  LabelVer.Text := 'gmfv:' + AppVersion;
+{$IFDEF ANDROID}
+ LabelVer.HitTest := True;
+ LabelVer.OnMouseEnter := ShowOpenObjectName;
+ LabelVer.OnClick := ShowOpenObjectName;
+{$ENDIF}
 // загружаем uf,fhbns панелей
  instProperties.Width := GReadFloat(Name + '_instPropertiesW',  instProperties.Width);
  skPainter.Width := GReadFloat(Name + '_skPainterW',  skPainter.Width);
@@ -348,6 +377,7 @@ begin
  LayerFrame := FindComponent('LayerFrame1') as TLayerFrame;
  if LayerFrame <> nil then begin
   LayerFrame.OnLayerSelected := LayerSelected;
+  LayerFrame.OnSelectObjects := SelectLayerObjects;
   LayerFrame.OnActiveLayerChanged := LayerActiveChanged;
   LayerFrame.OnBeforeVisibilityClassBuild := LayerVisibilityClassBuild;
  end;
@@ -550,6 +580,7 @@ begin
   WindowState := TWindowState.wsMaximized;
 // высоты кнопок, тулбаров и строки состояния (AppUI) - в AppForms.TForm.Loaded
   inherited;
+  UpdateMapCaption;
   if FInteractionWatchTimer = nil then
   begin
     FInteractionPrevActive := InteractionBitmapActive;
@@ -563,7 +594,7 @@ end;
 
 // обработчик прежней карты освобождается без обработчика по умолчанию: тот
 // ссылался бы на карту, которую заменяет загрузка
-procedure TMainFormMouseObj.OpenGmfFileSkia(const LocalPath: string);
+procedure TMainFormMouseObj.OpenGmfFileSkia(const LocalPath: string; SaveInPlace: Boolean);
 begin
   Inc(FNoDefaultMouse);
   try
@@ -577,8 +608,18 @@ end;
 // карта прочитана (фоновое чтение): обработчик по умолчанию - для карты на экране
 procedure TMainFormMouseObj.MapOpened(const LocalPath: string; NewMap: Boolean);
 begin
-  inherited;
-  MouseObject := nil;
+ inherited;
+ UpdateMapCaption;
+ MouseObject := nil;
+end;
+
+procedure TMainFormMouseObj.UpdateMapCaption;
+begin
+{$IFDEF MSWINDOWS}
+ if (TwgForm <> nil) and (TwgForm.About.MyName <> '') then
+  Caption := 'WinGMF: ' + TPath.Combine(String(TwgForm.About.Path), String(TwgForm.About.MyName))
+ else Caption := 'WinGMF';
+{$ENDIF}
 end;
 
 procedure TMainFormMouseObj.SetTwgForm(const Value: TForm2);
@@ -632,7 +673,9 @@ begin
 end;
 
 procedure TMainFormMouseObj.ToolButtonClick(Sender: TObject);
-var Op: Integer;
+var
+ Op: Integer;
+ PreviousOperation: Integer;
 begin
 // фокус - главному окну: клавиши (ввод значений панели параметров) идут
 // операции, а не элементу, который был в фокусе
@@ -642,6 +685,25 @@ begin
  if (Sender = sbSborPoly) or (Sender = sbSborAuto) or (Sender = sbSborDosbor) then
   WriteIn(['SborClick ', TComponent(Sender).Name, ' Tag=', TComponent(Sender).Tag, ' Pressed=', TSpeedButton(Sender).IsPressed, ' Mouse=', MouseObject <> nil]);
  if DendroButtonClick(Sender) then exit;
+// перемещение и фрагмент - временные системные операции; текущий обработчик
+// сохраняется вместе с выделением и восстанавливается по btnEsc
+ if (Sender = btnPan) or (Sender = btnFrag) then begin
+  PreviousOperation := Selector.LOperation;
+  Selector.LOperation := TSpeedButton(Sender).Tag;
+{$IFDEF MOUSE32}
+  SetSystemMouseObject(TMouseView32.Create(TwgForm, nil), PreviousOperation);
+{$ELSE}
+  SetSystemMouseObject(TMouseView.Create(TwgForm, nil), PreviousOperation);
+{$ENDIF}
+  MouseObject.OnAddPrim := UpdateMessage.AddPrim;
+  MouseObject.OnModifiedPrim := UpdateMessage.ModifiedPrim;
+  if LayerFrame <> nil then UpdateMessage.OnSetLayer := LayerFrame.ActivateLayer;
+  MouseObject.OnSetActiveLayer := UpdateMessage.SetActiveLayer;
+  MouseObject.OnDeletePrim := UpdateMessage.DeletePrim;
+  UpdateEscButton(1);
+  if PanelHint <> nil then PanelHint.Text := MouseObject.Hint;
+  exit;
+ end;
  if MouseObject <> nil then
   if MouseObject.LOperation = TSpeedButton(Sender).Tag then
    TSpeedButton(Sender).IsPressed := False;
@@ -668,17 +730,10 @@ begin
  // панель сборки: площадной по сегментам, автосборка, изменение контура
   if (Op = em_NewPoly) or (Op = em_NewPolyA) or (Op = Lo_AddSegment) then MouseObject := TMouseSbor32.Create(TwgForm, nil) else
  // pnlLeft: перемещение надписи, перехлесты сегментов
-  if Op = Lo_MoveText then MouseObject := TDataZnkSet.Create(TwgForm, nil) else
+  if (Op = Lo_MoveText) or (Op = Lo_TreeHint) then MouseObject := TDataZnkSet.Create(TwgForm, nil) else
   if Op = topo_Perehlest then MouseObject := TMouseTopology.Create(TwgForm, nil) else
 {$ENDIF}
-  if (Sender = btnPan) or (Sender = btnFrag) then
-{$IFDEF MOUSE32}
-   MouseObject := TMouseView32.Create(TwgForm, nil)
-{$ELSE}
-   MouseObject := TMouseView.Create(TwgForm, nil)
-{$ENDIF}
-  else
-   MouseObject := TMousePainter.Create(TwgForm, nil);
+  MouseObject := TMousePainter.Create(TwgForm, nil);
  //
   MouseObject.OnAddPrim := UpdateMessage.AddPrim;
   MouseObject.OnModifiedPrim := UpdateMessage.ModifiedPrim;
@@ -832,6 +887,79 @@ end;
 procedure TMainFormMouseObj.UpdateEscButton(Index: Integer);
 begin
  btnEsc.ImageIndex := Index;
+end;
+
+// многострочная подсказка Lo_TreeHint поверх карты, рядом с указателем
+procedure TMainFormMouseObj.UpdateTreeHintBox(X, Y: Single);
+{$IFDEF MOUSE32}
+var
+ ParentControl: TControl;
+ HintText: String;
+ BoxWidth: Single;
+ BoxHeight: Single;
+ BoxX: Single;
+ BoxY: Single;
+ LineCount: Integer;
+ I: Integer;
+{$ENDIF}
+begin
+{$IFDEF MOUSE32}
+ if not (FMouseObject is TDataZnkSet) or (FMouseObject.LOperation <> Lo_TreeHint) then begin
+  HideTreeHintBox;
+  exit;
+ end;
+ HintText := TDataZnkSet(FMouseObject).TreeHintText;
+ if (HintText = '') or (SkPainter = nil) or not (SkPainter.Parent is TControl) then begin
+  HideTreeHintBox;
+  exit;
+ end;
+ ParentControl := TControl(SkPainter.Parent);
+ if FTreeHintBox = nil then begin
+  FTreeHintBox := TRectangle.Create(Self);
+  FTreeHintBox.Parent := ParentControl;
+  FTreeHintBox.HitTest := False;
+  FTreeHintBox.Fill.Color := $F2FFFBD8;
+  FTreeHintBox.Stroke.Color := $FF808080;
+  FTreeHintBox.XRadius := 4;
+  FTreeHintBox.YRadius := 4;
+  FTreeHintLabel := TLabel.Create(Self);
+  FTreeHintLabel.Parent := FTreeHintBox;
+  FTreeHintLabel.Align := TAlignLayout.Client;
+  FTreeHintLabel.HitTest := False;
+  FTreeHintLabel.Margins.Left := 8;
+  FTreeHintLabel.Margins.Top := 6;
+  FTreeHintLabel.Margins.Right := 8;
+  FTreeHintLabel.Margins.Bottom := 6;
+  FTreeHintLabel.TextSettings.Font.Size := 13;
+  FTreeHintLabel.TextSettings.FontColor := TAlphaColorRec.Black;
+  FTreeHintLabel.TextSettings.VertAlign := TTextAlign.Leading;
+  FTreeHintLabel.TextSettings.WordWrap := True;
+ end;
+ LineCount := 1;
+ for I := 1 to Length(HintText) do
+  if HintText[I] = #10 then Inc(LineCount);
+ LineCount := LineCount + Length(HintText) div 55;
+ BoxWidth := 420;
+ if BoxWidth > ParentControl.Width - 8 then BoxWidth := ParentControl.Width - 8;
+ BoxHeight := 12 + LineCount * 19;
+ if BoxHeight > ParentControl.Height - 8 then BoxHeight := ParentControl.Height - 8;
+ BoxX := SkPainter.Position.X + X + 14;
+ BoxY := SkPainter.Position.Y + Y + 14;
+ if BoxX + BoxWidth > ParentControl.Width - 4 then BoxX := SkPainter.Position.X + X - BoxWidth - 14;
+ if BoxY + BoxHeight > ParentControl.Height - 4 then BoxY := SkPainter.Position.Y + Y - BoxHeight - 14;
+ if BoxX < 4 then BoxX := 4;
+ if BoxY < 4 then BoxY := 4;
+ FTreeHintBox.Position.Point := PointF(BoxX, BoxY);
+ FTreeHintBox.Size.Size := TSizeF.Create(BoxWidth, BoxHeight);
+ FTreeHintLabel.Text := HintText;
+ FTreeHintBox.Visible := True;
+ FTreeHintBox.BringToFront;
+{$ENDIF}
+end;
+
+procedure TMainFormMouseObj.HideTreeHintBox;
+begin
+ if FTreeHintBox <> nil then FTreeHintBox.Visible := False;
 end;
 
 procedure TMainFormMouseObj.EnsureOverlayPainter;
@@ -1049,13 +1177,20 @@ begin
 end;
 
 procedure TMainFormMouseObj.SetMouseObject(const Value: TKeyMouseHook);
-var Old: TKeyMouseHook;
+var
+ Old: TKeyMouseHook;
+ Suspended: TKeyMouseHook;
 begin
+ HideTreeHintBox;
 // пока прежний обработчик освобождается, отрисовка его не видит
  Old := FMouseObject;
+ Suspended := FSuspendedMouseObject;
  FMouseObject := nil;
+ FSuspendedMouseObject := nil;
+ FSystemMouseObjectActive := False;
  try
-  Old.Free;
+  if Old <> Value then Old.Free;
+  if (Suspended <> Old) and (Suspended <> Value) then Suspended.Free;
  finally
   FMouseObject := Value;
  end;
@@ -1072,12 +1207,60 @@ begin
    SkPainter.Redraw;
 end;
 
+// включает временный системный обработчик; повторный выбор Pan/Frag меняет
+// только системный обработчик, исходный остается приостановленным
+procedure TMainFormMouseObj.SetSystemMouseObject(const Value: TKeyMouseHook; PreviousOperation: Integer);
+var
+ Old: TKeyMouseHook;
+begin
+ HideTreeHintBox;
+ Old := FMouseObject;
+ FMouseObject := nil;
+ if not FSystemMouseObjectActive then begin
+  FSuspendedMouseObject := Old;
+  FSuspendedMouseOperation := PreviousOperation;
+  if btnEsc <> nil then FSuspendedEscImageIndex := btnEsc.ImageIndex else FSuspendedEscImageIndex := 0;
+  FSystemMouseObjectActive := True;
+ end
+ else
+ if Old <> Value then Old.Free;
+ FMouseObject := Value;
+ UpdateDelButton(nil);
+ InvalidateOverlayAll;
+ if SkPainter <> nil then SkPainter.Redraw;
+end;
+
+// btnEsc завершает только системную операцию и возвращает прежний обработчик
+// с его коллекцией выделенных объектов
+function TMainFormMouseObj.RestoreSuspendedMouseObject: Boolean;
+var
+ Old: TKeyMouseHook;
+begin
+ Result := FSystemMouseObjectActive;
+ if not Result then exit;
+ Old := FMouseObject;
+ FMouseObject := FSuspendedMouseObject;
+ FSuspendedMouseObject := nil;
+ FSystemMouseObjectActive := False;
+ if Old <> FMouseObject then Old.Free;
+ if Selector <> nil then Selector.LOperation := FSuspendedMouseOperation;
+ UpdateEscButton(FSuspendedEscImageIndex);
+ UpdateDelButton(nil);
+ if PanelHint <> nil then begin
+  if FMouseObject <> nil then PanelHint.Text := FMouseObject.Hint
+  else PanelHint.Text := '';
+ end;
+ InvalidateOverlayAll;
+ if SkPainter <> nil then SkPainter.Redraw;
+end;
+
 // кнопка удаления видна только при TEditMap с выбранными примитивами
 procedure TMainFormMouseObj.UpdateDelButton(Sender: TObject);
 begin
  if sbDel = nil then exit;
 {$IFDEF MOUSE32}
  sbDel.Visible := (FMouseObject is TEditMap) and (TEditMap(FMouseObject).Objects.Count > 0);
+ if sbDel.Visible then sbDel.BringToFront;
 {$ELSE}
  sbDel.Visible := False;
 {$ENDIF}
@@ -1153,8 +1336,13 @@ end;
 procedure TMainFormMouseObj.btnEscClick(Sender: TObject);
 var I: Integer;
 begin
+ if RestoreSuspendedMouseObject then begin
+  if Selector <> nil then Selector.UpdateOverlay;
+  exit;
+ end;
  For I := 0 to ComponentCount - 1 do
- If Components[I] <> btnProperties then
+ If (Components[I] <> btnInstPoint) and (Components[I] <> btnInstLine) and (Components[I] <> btnInstBlock) and
+    (Components[I] <> btnQuickLayers) and (Components[I] <> btnProperties) then
   If Components[I] is TSpeedButton then
    If (TSpeedButton(Components[I]).Tag > 0) and (TSpeedButton(Components[I]).isPressed) then
     begin
@@ -1212,6 +1400,10 @@ var Bg: TFmxObject;
     Op: Single;
 {$ENDIF}
 begin
+ if Sender = sbDel then begin
+  if FDelBackground = nil then FDelBackground := TBrush.Create(TBrushKind.Solid, TAlphaColors.WhiteSmoke);
+  Canvas.FillRect(ARect, 1, FDelBackground);
+ end;
 {$IFDEF MSWINDOWS}
  if not (Sender is TSpeedButton) then exit;
  B := TSpeedButton(Sender);
@@ -1305,6 +1497,17 @@ begin
   procedure(Obj: TObject)
   begin
   end);
+end;
+
+procedure TMainFormMouseObj.SelectLayerObjects(Sender: TObject; Layer: TResource; IncludeChildren: Boolean; Kind: TLayerSelectKind);
+begin
+{$IFDEF MOUSE32}
+ if (TwgForm = nil) or (Selector = nil) or (Layer = nil) then exit;
+ if not (MouseObject is TEditMap) or (Selector.LOperation <> em_GetObject) then MouseObject := nil;
+ if not (MouseObject is TEditMap) then exit;
+ if (LayerFrame = nil) or not LayerFrame.ListOpen then FocusMainForm;
+ TEditMap(MouseObject).SelectObjectsByLayer(Layer, IncludeChildren, Kind in [lskAll, lskAreas], Kind in [lskAll, lskLines], Kind in [lskAll, lskPoints], Kind in [lskAll, lskTexts]);
+{$ENDIF}
 end;
 
 // ClassBuildII перевязывает примитивы со слоями; старые ссылки в выделении
@@ -1470,6 +1673,9 @@ end;
 
 destructor TMainFormMouseObj.Destroy;
 begin
+ FreeAndNil(FDelBackground);
+ FreeAndNil(FTreeHintLabel);
+ FreeAndNil(FTreeHintBox);
  FreeAndNil(instPoints);
  FreeAndNil(instLines);
  FreeAndNil(instBlocks);
@@ -1488,6 +1694,10 @@ begin
   if FMouseObject <> nil then begin
    FMouseObject.Free;
    FMouseObject := nil;
+  end;
+  if FSuspendedMouseObject <> nil then begin
+   FSuspendedMouseObject.Free;
+   FSuspendedMouseObject := nil;
   end;
    WriteIn(['Mouse2']);
   inherited Destroy;
@@ -1596,6 +1806,7 @@ begin
 // карта перемещается (нажато колесо или начато формой) - движение только форме:
 // обработчики мыши перехватывают каждое движение (Hook) и обрывали перемещение
  If IsPanning or (ssMiddle in Shift) or FingerOnlyPans then begin
+  HideTreeHintBox;
   inherited;
   UpdateStatusGeo(X, Y, '');
   exit;
@@ -1607,22 +1818,30 @@ begin
   T0 := TThread.GetTickCount64;
   MouseObject.MouseMove(TwgForm, Shift, XGeo, YGeo, Hook);
   T1 := TThread.GetTickCount64;
+  UpdateTreeHintBox(X, Y);
   UpdateStatusGeo(X, Y, MouseObject.Hint);
   InvalidateOverlayLive;
  // live-слой (резиновые линии, рамка) перерисовывается без перерендера сцены
   RepaintLive;
  // отладка фризов: обработка движения инструментом и строка состояния 30 мс и больше
-  if TThread.GetTickCount64 - T0 >= 30 then
-   WriteIn(['MouseMove ', MouseObject.ClassName, ' tool ms=', T1 - T0, ' status+live ms=', TThread.GetTickCount64 - T1]);
+ // if TThread.GetTickCount64 - T0 >= 30 then
+  // WriteIn(['MouseMove ', MouseObject.ClassName, ' tool ms=', T1 - T0, ' status+live ms=', TThread.GetTickCount64 - T1]);
  // if SkPainter <> nil then
  //   SkPainter.Redraw;
   if not Hook then
     inherited;
  end
  else begin
+  HideTreeHintBox;
   inherited;
   UpdateStatusGeo(X, Y, '');
  end;
+end;
+
+procedure TMainFormMouseObj.SkPainterMouseLeave(Sender: TObject);
+begin
+ HideTreeHintBox;
+ inherited;
 end;
 
 procedure TMainFormMouseObj.SkPainterMouseUp(Sender: TObject;

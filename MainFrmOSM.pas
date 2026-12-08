@@ -389,9 +389,7 @@ end;
 procedure TMainFormOSM.btnLocalOpenClick(Sender: TObject);
 begin
  localOpenForm := TlocalOpenForm.Create(Self);
-{$IFDEF ANDROID}
- localOpenForm.BaseDir := UserMapsDir; // папка карт исполнителя (Documents/подпапка)
-{$ENDIF}
+ localOpenForm.BaseDir := UserMapsDir; // папка последнего сохранения карты
  localOpenForm.FCallBack :=
   procedure(const LocalPath: string)
   var Ext: string;

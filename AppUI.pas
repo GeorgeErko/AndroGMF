@@ -135,6 +135,7 @@ type
     Margin: Single;
     CheckDelta: Integer;       // поправка к CheckSize независимо от шрифта
     HeaderDelta: Integer;      // поправка к шрифту заголовков грида
+    FixedHeight: Single;       // ui:height=N: высота кнопки в точках FMX
   end;
 
 // размеры, правила кнопок, снятие закрепленных стилем высот - у всех элементов
@@ -360,6 +361,7 @@ end;
 procedure MergeRule(var R: TUIRule; const S: TUIRule);
 begin
  if S.Height <> usKeep then R.Height := S.Height;
+ if S.FixedHeight > 0 then R.FixedHeight := S.FixedHeight;
  if S.Square then R.Square := True;
  if S.Glyph <> ugKeep then R.Glyph := S.Glyph;
  if S.Text <> utKeep then R.Text := S.Text;
@@ -398,16 +400,23 @@ begin
  Result := True;
 end;
 
-// пометка с числом 'margin=N' (отступ глифа); False - не она или число неверно
-function MarginRule(const Name: String; out Rule: TUIRule): Boolean;
-const Key = 'margin=';
+// Числовые пометки для высоты кнопки и отступа глифа
+function NumericRule(const Name: String; out Rule: TUIRule): Boolean;
+const HeightKey = 'height=';
+      MarginKey = 'margin=';
 var V: Single;
 begin
- Result := Name.StartsWith(Key, True) and TryStrToFloat(Name.Substring(Length(Key)), V, TFormatSettings.Invariant);
- if not Result then exit;
  FillChar(Rule, SizeOf(Rule), 0);
- Rule.MarginSet := True;
- Rule.Margin := Max(Single(0), V);
+ if Name.StartsWith(HeightKey, True) then begin
+  Result := TryStrToFloat(Name.Substring(Length(HeightKey)), V, TFormatSettings.Invariant) and (V > 0);
+  if Result then Rule.FixedHeight := V;
+  Exit;
+ end;
+ Result := Name.StartsWith(MarginKey, True) and TryStrToFloat(Name.Substring(Length(MarginKey)), V, TFormatSettings.Invariant);
+ if Result then begin
+  Rule.MarginSet := True;
+  Rule.Margin := Max(Single(0), V);
+ end;
 end;
 
 // группа контейнера (только кнопки) и пометки 'ui:' в HelpKeyword
@@ -436,7 +445,7 @@ begin
  end;
  for W in TStyledControl(Ctrl).HelpKeyword.Split([' ', ',', ';'], TStringSplitOptions.ExcludeEmpty) do
   if W.StartsWith(UIPrefix, True) and PlatformRuleName(W.Substring(Length(UIPrefix)), Group) and
-     (FindRule(Group, S) or MarginRule(Group, S)) then
+     (FindRule(Group, S) or NumericRule(Group, S)) then
    MergeRule(Result, S);
 end;
 
@@ -713,6 +722,14 @@ begin
  WriteIn(['ui:check: ', Ctrl.Name, ' ', Info, Format(' -> scale %.2f (%.1f)', [K, S])]);
 end;
 
+// FMX может восстановить высоту из стиля перед OnApplyStyleLookup.
+procedure ApplyFixedButtonHeight(B: TCustomButton; Height: Single);
+begin
+ if Height <= 0 then exit;
+ TStyledControlAccess(B).SetAdjustType(TAdjustType.None);
+ B.Height := Height;
+end;
+
 procedure UIApplyButtonStyle(Sender: TObject);
 var R: TUIRule;
     G: TFmxObject;
@@ -721,6 +738,7 @@ begin
  if not (Sender is TCustomButton) then exit;
  R := UIButtonRule(Sender);
  if R.Skip then exit;
+ ApplyFixedButtonHeight(TCustomButton(Sender), R.FixedHeight);
  ApplyTextRule(Sender, R, True);
  if R.Glyph = ugKeep then exit;
  G := TCustomButton(Sender).FindStyleResource('glyphstyle');
@@ -764,10 +782,11 @@ begin
  else
   H := 0;
  end;
- if H > 0 then begin
-  B.Height := H;
-  if R.Square and (B.Text = '') then B.Width := H;
- end;
+ if R.FixedHeight > 0 then begin
+  H := R.FixedHeight;
+  ApplyFixedButtonHeight(B, H);
+ end else if H > 0 then B.Height := H;
+ if (H > 0) and R.Square and (B.Text = '') then B.Width := H;
  ApplyTextRule(B, R, False);
 end;
 

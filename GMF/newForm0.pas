@@ -396,7 +396,7 @@ Implementation uses EcLot, newResource, newProcs, ECText, TwgColle, ECDot,
 
   Stream.Write(Signature, SizeOf(Signature));
   Stream.WriteInt32(RecoveryVersion);
-  Stream.WriteInt32(newConsts.Version);
+  Stream.WriteInt32(newConsts.VerConst);
 
   Stream.WriteInt32(TwigsLarge.Count);
   for I := 0 to TwigsLarge.Count - 1 do

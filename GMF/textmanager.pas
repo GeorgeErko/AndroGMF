@@ -863,11 +863,18 @@ begin
 end;
 
 procedure TTextManager.GetAttrNames(Names: TStrings;Values:TStrings = nil);
+const onlyVisible = True;
 var I:Integer;
 begin
  For I:=0 to FTexts.Count-1 do begin
-  Names.Add(TDwg_Text(FTexts[I]).FName);
-  If Values<>nil then Values.Add(TTextParams(FValues[I]).FValue);
+  If onlyVisible then begin
+   If not TDwg_Text(FTexts[I]).FVisible then continue;
+   Names.Add(TDwg_Text(FTexts[I]).FName);
+   If Values<>nil then Values.Add(TTextParams(FValues[I]).FValue);
+  end else begin
+   Names.Add(TDwg_Text(FTexts[I]).FName);
+   If Values<>nil then Values.Add(TTextParams(FValues[I]).FValue);
+  end;
  end;
 end;
 

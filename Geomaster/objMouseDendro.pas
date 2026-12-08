@@ -10,6 +10,7 @@ type
  TDendroPointDone = reference to procedure(const Number: String; const Apply: TProc<TPointDot>);
  TDendroPointEditor = procedure(Sender: TObject; Draft: TPointDot; const Done: TDendroPointDone) of object;
  TDendroNextNumber = function: String of object;
+ TDendroPlantInserted = procedure(Sender: TObject; const Number: String) of object;
 
  TMouseDendro = class(TMouseTopo)
   private
@@ -19,13 +20,15 @@ type
    procedure LineInserted(Lot: TLot); override;
   public
    OnEditPoint: TDendroPointEditor;
+   OnPlantInserted: TDendroPlantInserted;
    OnNextGroupNumber: TDendroNextNumber;
    GroupSign: Integer;
+   function InsertPoint(PD: TPointDot): Boolean; override;
  end;
 
 implementation
 
-uses WpTwigs, WpTForm2, FMX.Dialogs, FrameDendro;
+uses System.Classes, WpTwigs, WpTForm2, FMX.Dialogs, FrameDendro;
 
 function TMouseDendro.SetPlantNumber(APoint: TPointDot; const Number: String; const Apply: TProc<TPointDot>): Boolean;
 var Value: AnsiString;
@@ -64,6 +67,23 @@ begin
    if not AliveFlag.Alive or Completed then exit;
    Completed := True;
    Done(SetPlantNumber(Point, Number, Apply));
+  end);
+end;
+
+function TMouseDendro.InsertPoint(PD: TPointDot): Boolean;
+var Number: String;
+    AliveFlag: IAliveFlag;
+begin
+ Result := inherited InsertPoint(PD);
+ if not Result or not Assigned(OnPlantInserted) then exit;
+ Number := Trim(String(PD.GetProperty(PerechetkaPropertyName('*№Растения'))));
+ if Number = '' then exit;
+ AliveFlag := FAlive;
+ TThread.ForceQueue(nil,
+  procedure
+  begin
+   if not AliveFlag.Alive then exit;
+   if Assigned(OnPlantInserted) then OnPlantInserted(Self, Number);
   end);
 end;
 
